@@ -194,3 +194,13 @@ html:has(.app.light) body{background:#fff6fa}
 .warn-text{margin:0;color:var(--warm)}
 .leaflet-tooltip.zone-tip{background:var(--surface);color:var(--white);border:1px solid var(--line);box-shadow:0 4px 14px #0006;font-size:.82rem;padding:5px 9px}
 .leaflet-tooltip-top.zone-tip::before{border-top-color:var(--surface)}
+
+/* comments */
+.comment-list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:8px}
+.comment-list li{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface2)}
+.comment-list p{margin:0 0 4px;font-size:.9rem;line-height:1.45}
+.comment-meta{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.comment-meta small{color:var(--muted)}
+.link-btn{background:none;border:0;padding:2px 4px;color:var(--muted);font-size:.78rem;text-decoration:underline;cursor:pointer}
+.comment-form{display:flex;gap:8px;align-items:stretch}
+.comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:12px;background:var(--surface2);color:var(--white);padding:9px 11px;font:inherit;font-size:.9rem}

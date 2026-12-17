@@ -44,6 +44,11 @@ const demoZones = zones.filter((z) => z.is_demo);
 const townships = townshipData.townships as Township[];
 const stops = stopData.stops as Stop[];
 const seedReports = sampleData.reports as StoredReport[];
+type Comment = { id: string; zone_id: string; body: string; created_at: string; mine?: boolean };
+const seedComments = (sampleData as { comments?: Comment[] }).comments ?? [];
+const seedCommentIds = new Set(seedComments.map((c) => c.id));
+// Block things that look like phone numbers or NRC numbers before posting.
+const looksPersonal = (text: string) => /\d[\d\s-]{6,}\d/.test(text) || /\d{1,2}\s*\/\s*[A-Za-z\u1000-\u109F]+\s*\(/.test(text);
 const zoneAt = makeZoneLookup(realZones);
 const centroid = (z: Zone) => { const r = z.polygon[0]; return [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length]; };
 const mapZones = realZones.map((z) => ({ id: z.id, polygon: z.polygon, label: z.name + (z.level === "ward" ? " · " + z.township : "") }));
@@ -75,6 +80,11 @@ const T = {
     formTitle: "Report an incident", formZone: "Where", formWhat: "What happened?", formWhen: "When", formSubmit: "Submit anonymously", formDone: "Report added ✓",
     formNote: "No name or exact location is stored. Please don’t include anyone’s name.", formPhoto: "Add photo (simulated, never public)",
     times: { morning: "Morning", afternoon: "Afternoon", evening: "Evening", night: "Night" },
+    comments: "Comments and updates", commentsEmpty: "No comments yet. Share an update that could help others, like a broken light or a busy shop.",
+    commentsLocked: "Comments show here once this area has 3 reports, to protect the people who post. You can still add one.",
+    commentPlaceholder: "Add an update (no names, numbers or exact addresses)", commentPost: "Post", commentFlag: "Report", commentYours: "yours",
+    commentNote: "Don’t include anyone’s name, phone number or exact address. Comments reported by 2 people are hidden.",
+    commentDone: "Comment posted anonymously ✓", commentPersonal: "This looks like it has a phone or NRC number. Please remove it before posting.",
     close: "Close", stop: "Bus stop", ward: "Ward", township: "Township",
     help_: { police: "police", hospital: "hospital", clinic: "clinic", pharmacy: "pharmacy" } as Record<string, string>,
     sosTitle: "You’re not alone.", sosNote: "SOS is simulated in this prototype. It does not contact anyone or call emergency services.",
@@ -107,6 +117,11 @@ const T = {
     formTitle: "ဖြစ်ရပ်ကို အစီရင်ခံပါ", formZone: "နေရာ", formWhat: "ဘာဖြစ်ခဲ့သလဲ?", formWhen: "အချိန်", formSubmit: "အမည်မဖော်ဘဲ ပို့မည်", formDone: "ပို့ပြီးပါပြီ ✓",
     formNote: "အမည် သို့မဟုတ် တိကျသောနေရာကို မသိမ်းပါ။ မည်သူ၏အမည်ကိုမျှ မထည့်ပါနှင့်။", formPhoto: "ဓာတ်ပုံ (စမ်းသပ်၊ အများမမြင်ရ)",
     times: { morning: "မနက်", afternoon: "နေ့လယ်", evening: "ညနေ", night: "ည" },
+    comments: "မှတ်ချက်နှင့် အခြေအနေသစ်များ", commentsEmpty: "မှတ်ချက် မရှိသေးပါ။ မီးပျက်နေခြင်း၊ ဆိုင်ဖွင့်ထားခြင်း စသည့် အခြားသူများကို အထောက်အကူဖြစ်မည့် အချက်များ မျှဝေပါ။",
+    commentsLocked: "ပို့သူများကို ကာကွယ်ရန် ဤနေရာတွင် အစီရင်ခံချက် ၃ ခုရှိမှ မှတ်ချက်များကို ပြသည်။ မှတ်ချက် ထည့်နိုင်ပါသည်။",
+    commentPlaceholder: "အခြေအနေသစ် ထည့်ပါ (အမည်၊ ဖုန်းနံပါတ်၊ လိပ်စာအတိ မထည့်ပါနှင့်)", commentPost: "ပို့မည်", commentFlag: "တိုင်ကြားမည်", commentYours: "သင့်မှတ်ချက်",
+    commentNote: "မည်သူ၏ အမည်၊ ဖုန်းနံပါတ် သို့မဟုတ် လိပ်စာအတိကိုမျှ မထည့်ပါနှင့်။ လူ ၂ ဦး တိုင်ကြားသော မှတ်ချက်ကို ဖျောက်ထားမည်။",
+    commentDone: "အမည်မဖော်ဘဲ ပို့ပြီးပါပြီ ✓", commentPersonal: "ဖုန်း သို့မဟုတ် မှတ်ပုံတင်နံပါတ် ပါနေပုံရသည်။ ဖယ်ရှားပြီးမှ ပို့ပါ။",
     close: "ပိတ်မည်", stop: "မှတ်တိုင်", ward: "ရပ်ကွက်", township: "မြို့နယ်",
     help_: { police: "ရဲ", hospital: "ဆေးရုံ", clinic: "ဆေးခန်း", pharmacy: "ဆေးဆိုင်" } as Record<string, string>,
     sosTitle: "သင်တစ်ယောက်တည်း မဟုတ်ပါ။", sosNote: "ဤစမ်းသပ်ဗားရှင်းတွင် SOS သည် စမ်းသပ်ချက်သာ ဖြစ်သည်။ မည်သူ့ကိုမျှ ဆက်သွယ်မည် မဟုတ်ပါ။",
@@ -191,6 +206,12 @@ export default function Home() {
   const [sos, setSos] = useState(false);
   const [form, setForm] = useState<{ zone: string; category: Category | null; time: string }>({ zone: "demo-a", category: null, time: "evening" });
   const [shared, setShared] = useState(false);
+  const [remoteComments, setRemoteComments] = useState<Comment[]>([]);
+  const [localComments, setLocalComments] = useState<Comment[]>([]);
+  const [hiddenComments, setHiddenComments] = useState<string[]>([]);
+  const [commentText, setCommentText] = useState("");
+  const [commentMsg, setCommentMsg] = useState<string | null>(null);
+  const [commentsDb, setCommentsDb] = useState(false);
 
   // route planner
   const [from, setFrom] = useState<Place | null>(null);
@@ -205,6 +226,7 @@ export default function Home() {
     let id = window.localStorage.getItem("satecha-device");
     if (!id) { id = "dev-" + Math.random().toString(36).slice(2, 10); window.localStorage.setItem("satecha-device", id); }
     setDeviceId(id);
+    try { setHiddenComments(JSON.parse(window.localStorage.getItem("satecha-hidden-comments") ?? "[]")); } catch {}
   }, []);
 
   async function loadRemote() {
@@ -215,7 +237,31 @@ export default function Home() {
       setDb("live");
       setNow(new Date());
     } catch { setDb("offline"); }
+    try {
+      const { data, error } = await createClient().from("comments_public").select("id, zone_id, body, created_at").order("created_at", { ascending: false }).limit(500);
+      if (error) throw error;
+      setRemoteComments(data ?? []); setCommentsDb(true);
+    } catch { setCommentsDb(false); }
   }
+  const allComments = useMemo(() => [...localComments, ...remoteComments, ...seedComments], [localComments, remoteComments]);
+
+  async function postComment(zoneId: string) {
+    const body = commentText.trim();
+    if (body.length < 3) return;
+    if (looksPersonal(body)) { setCommentMsg(t.commentPersonal); return; }
+    let saved = false;
+    if (commentsDb) { const { error } = await createClient().from("comments").insert({ zone_id: zoneId, body, device_id: deviceId }); if (!error) { saved = true; await loadRemote(); } }
+    if (!saved) setLocalComments((c) => [{ id: "local-" + Date.now(), zone_id: zoneId, body, created_at: new Date().toISOString(), mine: true }, ...c]);
+    setCommentText(""); setCommentMsg(t.commentDone);
+    window.setTimeout(() => setCommentMsg(null), 2500);
+  }
+  async function flagComment(id: string) {
+    const next = [...hiddenComments, id];
+    setHiddenComments(next);
+    window.localStorage.setItem("satecha-hidden-comments", JSON.stringify(next));
+    if (commentsDb && !id.startsWith("local-") && !seedCommentIds.has(id)) await createClient().from("comment_flags").insert({ comment_id: id, device_id: deviceId });
+  }
+  useEffect(() => { setCommentText(""); setCommentMsg(null); }, [selectedId]);
   useEffect(() => { loadRemote(); const timer = window.setInterval(loadRemote, 10000); return () => window.clearInterval(timer); }, []);
 
   const scores = useMemo(() => {
@@ -490,6 +536,35 @@ export default function Home() {
                   <button className="primary" type="button" onClick={() => openComposer(selected.id)}><Icon name="plus" />{t.report}</button>
                   <button className="secondary" type="button" disabled><Icon name="pin" />{t.shareTrip} ({t.simulated})</button>
                 </div>
+                <h3>{t.comments}</h3>
+                {(() => {
+                  const list = allComments.filter((c) => c.zone_id === selected.id && !hiddenComments.includes(c.id));
+                  const open = s.reportCount >= 3;
+                  const shown = open ? list : list.filter((c) => c.mine);
+                  return (
+                    <>
+                      {!open && <p className="muted small">{t.commentsLocked}</p>}
+                      {open && shown.length === 0 && <p className="muted small">{t.commentsEmpty}</p>}
+                      <ul className="comment-list">
+                        {shown.map((c) => (
+                          <li key={c.id}>
+                            <p>{c.body}</p>
+                            <div className="comment-meta">
+                              <small>{timeAgo(c.created_at, now, lang)}{seedCommentIds.has(c.id) ? ` · ${t.demo}` : ""}{c.mine ? ` · ${t.commentYours}` : ""}</small>
+                              {!c.mine && <button type="button" className="link-btn" onClick={() => flagComment(c.id)}>{t.commentFlag}</button>}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="comment-form">
+                        <textarea value={commentText} maxLength={280} rows={2} onChange={(e) => { setCommentText(e.target.value); setCommentMsg(null); }} placeholder={t.commentPlaceholder} aria-label={t.commentPlaceholder} />
+                        <button className="primary" type="button" disabled={commentText.trim().length < 3} onClick={() => postComment(selected.id)}>{t.commentPost}</button>
+                      </div>
+                      <p className="note"><Icon name="shield" />{t.commentNote}</p>
+                      {commentMsg && <p className="small muted" role="status">{commentMsg}</p>}
+                    </>
+                  );
+                })()}
               </>
             )}
           </section>
