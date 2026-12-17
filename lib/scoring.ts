@@ -15,6 +15,7 @@ export type Report = {
   category: Category;
   device_id: string;
   created_at: string; // ISO date
+  verified?: boolean; // set by the database view, which hides device ids
 };
 
 export type Factor = { value: number | null } | null | undefined;
@@ -65,6 +66,7 @@ export function recency(createdAt: string, now: Date): number {
 
 /** Verified when a different device reported the same category in the same zone within 7 days. */
 export function isVerified(report: Report, all: Report[]): boolean {
+  if (report.verified !== undefined) return report.verified;
   const t = new Date(report.created_at).getTime();
   return all.some(
     (o) =>

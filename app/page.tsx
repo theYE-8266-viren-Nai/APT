@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import zonesData from "@/data/zones.json";
 import sampleData from "@/data/sample-reports.json";
 import townshipData from "@/data/townships.json";
+import { createClient } from "@/lib/supabase/client";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
 
 type Zone = {
@@ -86,7 +87,10 @@ function Icon({ name }: { name: string }) {
 export default function Home() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [language, setLanguage] = useState<"en" | "my">("en");
-  const [reports, setReports] = useState<StoredReport[]>(seedReports);
+  const [localReports, setLocalReports] = useState<StoredReport[]>([]);
+  const [remoteReports, setRemoteReports] = useState<StoredReport[]>([]);
+  const [db, setDb] = useState<"connecting" | "live" | "offline">("connecting");
+  const reports = useMemo(() => [...seedReports, ...remoteReports, ...localReports], [remoteReports, localReports]);
   const [selectedId, setSelectedId] = useState<string>("demo-a");
   const [composer, setComposer] = useState(false);
   const [sos, setSos] = useState(false);
@@ -97,6 +101,24 @@ export default function Home() {
   const [focus, setFocus] = useState<string | null>(null); // township id when zoomed in
 
   // Anonymous but distinct: a random ID kept on this device only.
+  // Shared reports: read the public view (no device ids) and refresh every 10 seconds.
+  async function loadRemote() {
+    try {
+      const { data, error } = await createClient().from("reports_public").select("id, zone_id, category, time_of_day, created_at, verified").order("created_at", { ascending: false }).limit(1000);
+      if (error) throw error;
+      setRemoteReports((data ?? []).map((d) => ({ ...d, device_id: "shared-" + d.id }) as StoredReport));
+      setDb("live");
+      setNow(new Date());
+    } catch {
+      setDb("offline");
+    }
+  }
+  useEffect(() => {
+    loadRemote();
+    const timer = window.setInterval(loadRemote, 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     let id = window.localStorage.getItem("satecha-device");
     if (!id) {
@@ -146,12 +168,17 @@ export default function Home() {
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, 5);
 
-  function submitReport() {
+  async function submitReport() {
     if (!form.category) return;
     const t = new Date();
-    const report: StoredReport = { id: "u-" + t.getTime(), zone_id: form.zone, category: form.category, device_id: deviceId, created_at: t.toISOString(), time_of_day: form.time };
-    setReports((current) => [report, ...current]);
-    setNow(t);
+    const row = { zone_id: form.zone, category: form.category, time_of_day: form.time, device_id: deviceId };
+    let savedRemotely = false;
+    if (db === "live") {
+      const { error } = await createClient().from("reports").insert(row);
+      if (!error) { savedRemotely = true; await loadRemote(); }
+    }
+    if (!savedRemotely) setLocalReports((current) => [{ ...row, id: "local-" + t.getTime(), created_at: t.toISOString() }, ...current]);
+    setNow(new Date());
     setSelectedId(form.zone);
     setShared(true);
     window.setTimeout(() => { setComposer(false); setShared(false); setForm((f) => ({ ...f, category: null })); }, 900);
@@ -238,7 +265,7 @@ export default function Home() {
               );
             })}
           </div>
-          <p className="sync-note">{my ? "ဤစမ်းသပ်ဗားရှင်းတွင် အစီရင်ခံချက်များကို ဤဖုန်းတွင်သာ သိမ်းသည်။" : "Prototype: new reports stay on this device until the shared database is connected."}</p>
+          <p className="sync-note">{db === "live" ? (my ? "အစီရင်ခံချက်များကို ဖုန်းအားလုံးနှင့် မျှဝေထားသည်။" : "Live: reports are shared with everyone using the app.") : db === "connecting" ? (my ? "ချိတ်ဆက်နေသည်…" : "Connecting to shared reports…") : (my ? "အော့ဖ်လိုင်း: အစီရင်ခံချက်အသစ်များကို ဤဖုန်းတွင်သာ သိမ်းသည်။" : "Offline: new reports stay on this device for now.")}</p>
           <div className="contribute-card"><div className="sparkle">✦</div><div><h3>{my ? "သင့်အစီရင်ခံချက်က နောက်အမျိုးသမီးကို ကူညီနိုင်ပါတယ်။" : "Your report helps the next woman choose her route."}</h3><p>{my ? "အမည်မဖော်ပါ။" : "Anonymous. No names, no exact location."}</p></div><button type="button" onClick={openComposer} aria-label="Add a report"><Icon name="plus" /></button></div>
         </aside>
       </section>
