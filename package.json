@@ -6,16 +6,20 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node --test lib/scoring.test.mts lib/hotspots.test.mts lib/bus.test.mts"
   },
   "dependencies": {
     "@supabase/ssr": "latest",
     "@supabase/supabase-js": "latest",
+    "@vapi-ai/web": "latest",
+    "leaflet": "^1.9.4",
     "next": "latest",
     "react": "latest",
     "react-dom": "latest"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",

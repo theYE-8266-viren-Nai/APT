@@ -6,3 +6,11 @@ out
 *.log
 .DS_Store
 .impeccable
+supabase/.temp/
+
+# raw downloads (rebuild with scripts/build-zones.js)
+data/ybs/
+data/yangon-osm.json
+data/yangon-townships-osm.json
+data/yangon-wards-osm.json
+tsconfig.tsbuildinfo

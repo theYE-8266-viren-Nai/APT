@@ -1,0 +1,9 @@
+project_id = "sate-cha"
+
+[auth.email]
+enabled = true
+enable_confirmations = false
+
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/check_sate_cha_signup"

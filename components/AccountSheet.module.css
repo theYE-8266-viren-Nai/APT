@@ -1,0 +1,97 @@
+.dialog {
+  width: min(420px, 100%);
+  max-width: 100%;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  color: var(--white);
+  background: var(--surface);
+  overscroll-behavior: contain;
+  --accent: var(--soft);
+  --alert: var(--warm);
+}
+:global(.light) .dialog { --accent: #a32656; --alert: #a4263f; }
+.dialog::backdrop { background: #10061dcc; }
+.body, .form, .field { display: flex; flex-direction: column; gap: 16px; }
+.body { padding: 24px; }
+.body p, .field small { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.55; }
+.body p[role="alert"] { color: var(--alert); }
+.body :focus-visible { outline-color: var(--accent); }
+.email { overflow-wrap: anywhere; }
+.field { gap: 6px; font-size: .91rem; font-weight: 600; }
+.field small { font-weight: 400; font-size: .82rem; }
+.field input {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  font-weight: 400;
+  font-size: 1rem;
+  background: var(--surface2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  caret-color: var(--accent);
+}
+.password { position: relative; }
+.password input { padding-right: 48px; }
+.password button {
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+}
+.password button:hover { color: var(--white); }
+.declaration {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: .94rem;
+}
+.declaration input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: #ba295c; }
+.cameraBlock { display: flex; flex-direction: column; gap: 7px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface2); }
+.cameraBlock > small { color: var(--muted); font-size: .78rem; line-height: 1.4; }
+.cameraFrame { position: relative; display: grid; place-items: center; min-height: 150px; overflow: hidden; border-radius: 10px; background: var(--surface); }
+.cameraVideo, .cameraOn { display: none; width: 100%; max-height: 230px; object-fit: cover; transform: scaleX(-1); }
+.cameraOn { display: block; }
+.cameraPlaceholder { color: var(--muted); font-size: 3rem; }
+.cameraPassed { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 5px; color: var(--good); background: var(--surface2); font-size: 2rem; }
+.cameraPassed small { color: var(--muted); font-size: .72rem; }
+.cameraCanvas { display: none; }
+.cameraButton { min-height: 42px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--white); font-weight: 700; }
+.cameraButton:enabled:hover { border-color: var(--pink); }
+.cameraError { color: var(--alert) !important; }
+.cameraSuccess { color: var(--good) !important; }
+.action {
+  min-height: 48px;
+  border: 0;
+  background: #bc285a;
+  color: #fff;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 1rem;
+}
+.action:enabled:hover { background: #a92050; }
+.action:enabled:active { background: #941844; }
+.action:disabled { background: var(--surface2); color: var(--muted); opacity: 1; }
+.switch { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; column-gap: 4px; }
+.switch button { background: none; color: var(--accent); border: 0; font-weight: 700; min-height: 44px; }
+.switch button:hover { text-decoration: underline; }
+
+@media (max-width: 520px) {
+  .dialog { margin: auto auto 0; width: 100%; border-radius: 20px 20px 0 0; }
+  .body { padding: 20px 20px max(12px, env(safe-area-inset-bottom)); }
+}
+@media (max-height: 640px) {
+  .dialog { max-height: calc(100dvh - 12px); }
+  .body, .form { gap: 9px; }
+  .body { padding-block: 12px max(8px, env(safe-area-inset-bottom)); }
+  .field { gap: 3px; }
+  .field input { padding-block: 6px; }
+}
