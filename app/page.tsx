@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/client";
 import { type Polygon } from "@/lib/geo";
 import { findRoutes, makeZoneLookup, nearestPath, scoreRoute, type LatLng } from "@/lib/routing";
 import { hotspots, hotspotsOnRoute, snapToCell, type Hotspot } from "@/lib/hotspots";
+import SafetySheet, { EvidencePicker, type SafetyView } from "@/components/SafetySheet";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
 
 const LeafletMap = dynamic(() => import("@/components/LeafletMap"), { ssr: false, loading: () => <div className="leaflet-host loading">Loading map…</div> });
@@ -79,7 +80,7 @@ const T = {
     howBody: "Each area starts with an estimate from map data: how much of it is main road (a stand-in for lighting, since street lights aren’t mapped), how busy it is, and how close bus stops are. Once 3 people report incidents there, recent reports lower the score. Scores show reported risk, not whether a place is safe.",
     sos: "SOS", map: "Map", alertsTab: "Reports", reportTab: "Report", routeTab: "Route",
     formTitle: "Report an incident", formZone: "Where", formWhat: "What happened?", formWhen: "When", formSubmit: "Submit anonymously", formDone: "Report added ✓",
-    formNote: "No name or exact location is stored. Please don’t include anyone’s name.", formPhoto: "Add photo (simulated, never public)",
+    formNote: "No name or exact location is stored. Please don’t include anyone’s name.",
     times: { morning: "Morning", afternoon: "Afternoon", evening: "Evening", night: "Night" },
     comments: "Comments and updates", commentsEmpty: "No comments yet. Share an update that could help others, like a broken light or a busy shop.",
     commentsLocked: "Comments show here once this area has 3 reports, to protect the people who post. You can still add one.",
@@ -93,8 +94,6 @@ const T = {
     passesHot: (n: number) => (n === 1 ? "Passes 1 reported hotspot" : `Passes ${n} reported hotspots`),
     close: "Close", stop: "Bus stop", ward: "Ward", township: "Township",
     help_: { police: "police", hospital: "hospital", clinic: "clinic", pharmacy: "pharmacy" } as Record<string, string>,
-    sosTitle: "You’re not alone.", sosNote: "SOS is simulated in this prototype. It does not contact anyone or call emergency services.",
-    sosCall: "Call emergency services", sosShare: "Share live location with a trusted contact",
     route: "Compare walking routes", from: "From", to: "To", tapMap: "Tap the map", tapping: "Now tap the map…", useMe: "Use my location",
     setFrom: "Set as start", setTo: "Set as destination", findRoutes: "Find routes", finding: "Finding routes…", clear: "Clear",
     demoTrip: "Demo trip: Hledan → Hlaing", min: "min walk", routeScore: "score", weakest: "Lowest-scoring area on the way", suggested: "Suggested",
@@ -121,7 +120,7 @@ const T = {
     howBody: "နေရာတိုင်းကို မြေပုံဒေတာမှ ခန့်မှန်းထားသည် - လမ်းမကြီး အချိုး (လမ်းမီး ဒေတာမရှိ၍)၊ လူစည်ကားမှု နှင့် ဘတ်စ်ကားမှတ်တိုင် အကွာအဝေး။ လူ ၃ ဦး အစီရင်ခံပြီးနောက် လတ်တလော အစီရင်ခံချက်များက အမှတ်ကို လျှော့ချသည်။ အမှတ်သည် အစီရင်ခံထားသော အန္တရာယ်ကိုသာ ပြသည်၊ လုံခြုံကြောင်း အာမမခံပါ။",
     sos: "SOS", map: "မြေပုံ", alertsTab: "အစီရင်ခံချက်", reportTab: "အစီရင်ခံ", routeTab: "လမ်းကြောင်း",
     formTitle: "ဖြစ်ရပ်ကို အစီရင်ခံပါ", formZone: "နေရာ", formWhat: "ဘာဖြစ်ခဲ့သလဲ?", formWhen: "အချိန်", formSubmit: "အမည်မဖော်ဘဲ ပို့မည်", formDone: "ပို့ပြီးပါပြီ ✓",
-    formNote: "အမည် သို့မဟုတ် တိကျသောနေရာကို မသိမ်းပါ။ မည်သူ၏အမည်ကိုမျှ မထည့်ပါနှင့်။", formPhoto: "ဓာတ်ပုံ (စမ်းသပ်၊ အများမမြင်ရ)",
+    formNote: "အမည် သို့မဟုတ် တိကျသောနေရာကို မသိမ်းပါ။ မည်သူ၏အမည်ကိုမျှ မထည့်ပါနှင့်။",
     times: { morning: "မနက်", afternoon: "နေ့လယ်", evening: "ညနေ", night: "ည" },
     comments: "မှတ်ချက်နှင့် အခြေအနေသစ်များ", commentsEmpty: "မှတ်ချက် မရှိသေးပါ။ မီးပျက်နေခြင်း၊ ဆိုင်ဖွင့်ထားခြင်း စသည့် အခြားသူများကို အထောက်အကူဖြစ်မည့် အချက်များ မျှဝေပါ။",
     commentsLocked: "ပို့သူများကို ကာကွယ်ရန် ဤနေရာတွင် အစီရင်ခံချက် ၃ ခုရှိမှ မှတ်ချက်များကို ပြသည်။ မှတ်ချက် ထည့်နိုင်ပါသည်။",
@@ -135,8 +134,6 @@ const T = {
     passesHot: (n: number) => `အစီရင်ခံချက်များသောနေရာ ${n} ခုကို ဖြတ်သွားသည်`,
     close: "ပိတ်မည်", stop: "မှတ်တိုင်", ward: "ရပ်ကွက်", township: "မြို့နယ်",
     help_: { police: "ရဲ", hospital: "ဆေးရုံ", clinic: "ဆေးခန်း", pharmacy: "ဆေးဆိုင်" } as Record<string, string>,
-    sosTitle: "သင်တစ်ယောက်တည်း မဟုတ်ပါ။", sosNote: "ဤစမ်းသပ်ဗားရှင်းတွင် SOS သည် စမ်းသပ်ချက်သာ ဖြစ်သည်။ မည်သူ့ကိုမျှ ဆက်သွယ်မည် မဟုတ်ပါ။",
-    sosCall: "အရေးပေါ်ဌာနကို ခေါ်မည်", sosShare: "ယုံကြည်ရသူနှင့် တည်နေရာ မျှဝေမည်",
     route: "လမ်းလျှောက်လမ်းကြောင်း နှိုင်းယှဉ်ရန်", from: "မှ", to: "သို့", tapMap: "မြေပုံကို နှိပ်ပါ", tapping: "မြေပုံကို ယခု နှိပ်ပါ…", useMe: "ကျွန်ုပ်၏တည်နေရာ",
     setFrom: "စမှတ်အဖြစ် သတ်မှတ်", setTo: "ဆုံးမှတ်အဖြစ် သတ်မှတ်", findRoutes: "လမ်းကြောင်း ရှာမည်", finding: "ရှာနေသည်…", clear: "ရှင်းမည်",
     demoTrip: "နမူနာခရီး - လှည်းတန်း → လှိုင်", min: "မိနစ်", routeScore: "အမှတ်", weakest: "လမ်းတစ်လျှောက် အမှတ်အနိမ့်ဆုံးနေရာ", suggested: "အကြံပြု",
@@ -214,7 +211,7 @@ export default function Home() {
   const [me, setMe] = useState<LatLng | null>(null);
   const [fit, setFit] = useState<{ key: number; bounds: [number, number][] } | null>(null);
   const [composer, setComposer] = useState(false);
-  const [sos, setSos] = useState(false);
+  const [sos, setSos] = useState<SafetyView | null>(null);
   const [form, setForm] = useState<{ zone: string; category: Category | null; time: string; spot: LatLng | null }>({ zone: "demo-a", category: null, time: "evening", spot: null });
   const [shared, setShared] = useState(false);
   const [remoteComments, setRemoteComments] = useState<Comment[]>([]);
@@ -450,7 +447,7 @@ export default function Home() {
         <div className="top-actions">
           <button className="chip" type="button" onClick={() => setLang(my ? "en" : "my")} aria-label="Switch language">{my ? "EN" : "မြန်မာ"}</button>
           <button className="chip" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light" : "Dark"}</button>
-          <button className="sos-chip" type="button" onClick={() => setSos(true)}><Icon name="shield" />{t.sos}</button>
+          <button className="sos-chip" type="button" onClick={() => setSos("menu")}><Icon name="shield" />{t.sos}</button>
         </div>
       </header>
 
@@ -564,7 +561,7 @@ export default function Home() {
                 {helpItems.length > 0 && help && <><h3>{t.help}</h3><p className="help">{helpItems.map((k) => <span key={k}>{help[k]} {helpWord(k, help[k])}</span>)}</p></>}
                 <div className="actions">
                   <button className="primary" type="button" onClick={() => openComposer(selected.id)}><Icon name="plus" />{t.report}</button>
-                  <button className="secondary" type="button" disabled><Icon name="pin" />{t.shareTrip} ({t.simulated})</button>
+                  <button className="secondary" type="button" onClick={() => setSos("live")}><Icon name="pin" />{t.shareTrip} ({t.simulated})</button>
                 </div>
                 <h3>{t.comments}</h3>
                 {(() => {
@@ -625,7 +622,7 @@ export default function Home() {
         <a href="#route"><Icon name="route" />{t.routeTab}</a>
         <button type="button" className="nav-report" onClick={() => openComposer()}><span><Icon name="plus" /></span>{t.reportTab}</button>
         <a href="#reports"><Icon name="bell" />{t.alertsTab}</a>
-        <button type="button" onClick={() => setSos(true)}><Icon name="shield" />{t.sos}</button>
+        <button type="button" onClick={() => setSos("menu")}><Icon name="shield" />{t.sos}</button>
       </nav>
 
       {composer && (
@@ -656,24 +653,14 @@ export default function Home() {
             <fieldset className="field"><legend>{t.formWhen}</legend>
               <div className="choices four">{(Object.keys(t.times) as (keyof typeof t.times)[]).map((k) => <button key={k} type="button" aria-pressed={form.time === k} className={form.time === k ? "on" : ""} onClick={() => setForm({ ...form, time: k })}>{t.times[k]}</button>)}</div>
             </fieldset>
-            <button className="ghost" type="button" disabled><Icon name="image" />{t.formPhoto}</button>
+            <EvidencePicker lang={lang} />
             <p className="note"><Icon name="shield" />{t.formNote}</p>
             <button className="primary wide" type="button" onClick={submitReport} disabled={!form.category}>{shared ? t.formDone : t.formSubmit}</button>
           </section>
         </div>
       )}
 
-      {sos && (
-        <div className="backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setSos(false); }}>
-          <section className="sheet" role="dialog" aria-modal="true" aria-labelledby="sos-title">
-            <div className="sheet-head"><h2 id="sos-title">{t.sosTitle}</h2><button className="icon-btn" type="button" onClick={() => setSos(false)} aria-label={t.close}><Icon name="close" /></button></div>
-            <p className="note warn"><Icon name="shield" />{t.sosNote}</p>
-            <button className="sos-action" type="button"><Icon name="phone" /><span>{t.sosCall}</span><small>{t.simulated}</small></button>
-            <button className="sos-action" type="button"><Icon name="pin" /><span>{t.sosShare}</span><small>{t.simulated}</small></button>
-            <button className="secondary wide" type="button" onClick={() => setSos(false)}>{t.close}</button>
-          </section>
-        </div>
-      )}
+      {sos && <SafetySheet lang={lang} initial={sos} area={selected && !selected.is_demo ? zName(selected) : null} onClose={() => setSos(null)} />}
     </main>
   );
 }

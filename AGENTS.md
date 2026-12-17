@@ -12,12 +12,13 @@ Read `CLAUDE.md` (rules) and `CONTEXT.md` (decisions, formula, data) first. Prod
 ## Where things are
 
 - `app/page.tsx`: the whole UI (EN/MY text in the `T` dictionary at the top). `app/globals.css`: theme and layout.
+- `components/SafetySheet.tsx`: all simulated safety screens (SOS menu, Silent SOS, live location, Nearby Helpers, helper NRC + face check) and the evidence photo picker, with their own EN/MY text.
 - `components/LeafletMap.tsx`: Leaflet map, OpenStreetMap tiles, ward colours, routes, pins, hotspots.
 - `lib/scoring.ts`: the safety index formula (pure, tested). `lib/hotspots.ts`: ~150 m grid cells and hotspots. `lib/routing.ts`: walking routes from routing.openstreetmap.de and route scoring.
 - `data/zones.json` (563 wards + 3 township fallbacks + 2 demo zones), `townships.json`, `stops.json`, `sample-reports.json` (synthetic, demo zones only). Rebuild: `data/README.md`.
 - `supabase/setup.sql` (all-in-one) and `supabase/migrations/` (the same SQL split up).
 
-## Task progress (17 Dec, end of day)
+## Task progress (17 Dec, evening)
 
 Labels must match the UI: **Real**, **Simulated**, **Planned**.
 
@@ -36,14 +37,19 @@ Labels must match the UI: **Real**, **Simulated**, **Planned**.
 
 ### Done (Simulated)
 
-- [x] SOS sheet with "simulated" labels
-- [x] Evidence photo button (disabled, labelled simulated)
-- [x] "Share my trip" button (disabled, labelled simulated)
+Every screen shows a "Simulated" banner or tag. Nothing contacts anyone, reads the real location, uploads a file or stores an NRC.
+
+- [x] SOS sheet: "Call emergency services" (does nothing, says so)
+- [x] Silent SOS: hold 2 s, no sound, quiet "alert sent" with cancel. Power-button ×5 trigger labelled **Planned**
+- [x] Live location sharing: dot moves along a pre-set path on a drawn map, sample trusted contact, timer, stop/start. Also opened by "Share my trip" on a zone
+- [x] Nearby Helpers: 3 made-up profiles; she chooses to alert; only the approximate area is shared until she accepts one; accept/decline; cancel
+- [x] Helper check (helpers only): fake sample NRC `12/DEMO(N)000000` (no input for a real one), drawn sample face, simulated match, "Verified helper" badge
+- [x] Evidence photo in the report form: attaches a drawn sample image only, never uploaded or public
 
 ### To do, 18 Dec morning (in this order)
 
-- [ ] Blueue: run `supabase/setup.sql`, then test with two phones/tabs (report in Demo Zone B, see the score change on the other)
-- [ ] Simulated screens, each clearly labelled "Simulated": live location sharing (moving dot, trusted contact), Nearby Helpers (fake profiles; she chooses whether to alert; approximate area only until she accepts), helper NRC + face check (fake NRC, sample photo; helpers only), Silent SOS (discreet button; the power-button trigger is **Planned**, a web app can't detect it)
+- [x] `supabase/setup.sql` run on the shared project (17 Dec); app shows Live
+- [ ] Test with two phones/tabs (report in Demo Zone B, see the score change on the other)
 - [ ] Native speaker checks all Burmese text in `T.my` (`app/page.tsx`)
 - [ ] Empty, loading and error states pass (route service down, offline, no location permission)
 - [ ] Deploy to Vercel with the two env vars; test on a phone
