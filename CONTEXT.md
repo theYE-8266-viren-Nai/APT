@@ -43,7 +43,7 @@ The demo levels were proposed to fit the time available, and Blueue accepted the
 | Community alerts | Real | Recent alerts from other users |
 | Comment and update | Real | Include a "don't include names" note and a report button |
 | Risk alert | Real | Banner for zones scoring below 40 |
-| Evidence upload | Simulated | Sample image only, never public |
+| Evidence upload | Real (**decided 17 Dec**, was simulated) | One optional photo per report, private storage, never shown in the app |
 | SOS and Silent SOS | Simulated | Discreet on-screen button |
 | Live location sharing | Simulated | Moving dot, trusted contact |
 | Nearby Helpers | Simulated | Fake profiles |
@@ -55,6 +55,7 @@ Notes:
 - **Accounts (decided 17 Dec):** the map remains public. Incident reports require Supabase sign-in. Registration requires self-declaring as a woman. Neither gender nor email ownership is independently verified. Report rows contain a random device ID but omit the account ID and email. Authenticated requests may still be linkable through infrastructure logs.
 - **Signup camera check (decided 17 Dec):** every new account uses a real browser camera preview with a local selfie capture. The result is intentionally simulated and passes every tester. No gender classification, biometric matching or upload.
 - **NRC and face checks (decided 17 Dec):** simulated for helpers only, using a fake NRC and sample drawings.
+- **Evidence photo (decided 17 Dec):** real upload. Re-encoded on the phone (max 1600 px JPEG), which strips GPS and camera metadata. Private `evidence` bucket, insert-only for signed-in members, only for a report made in the last 10 minutes. No read policy, so only the project owner sees photos, in the Supabase dashboard. The uploader's account ID is removed from the stored file. Judges may ask who reviews photos and how long they are kept: neither is decided.
 - **Nearby Helpers:** let her choose whether to alert helpers, and share only an approximate area until she accepts one.
 
 Future plans: AI assistant that turns Burmese text into report fields, commute partner matching, real GPS and SOS, adjusting reports by active users per zone.
@@ -226,7 +227,7 @@ Pitch lines (proposed):
 4. Report form that updates the score
 5. Shared database so a second phone sees the change
 6. Alerts, comments and risk banner
-7. Simulated screens: SOS, live location, helpers, verification, evidence
+7. Simulated screens: SOS, live location, helpers, verification
 8. Burmese text, error states, testing, backup recording, disclosure
 9. Safe route, only if everything else works
 

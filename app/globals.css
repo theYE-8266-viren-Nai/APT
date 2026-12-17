@@ -366,3 +366,4 @@ body:has(dialog[open]){overflow:hidden}
 .app ::-webkit-scrollbar-thumb:hover{background:var(--muted)}
 .app ::-webkit-scrollbar-corner{background:transparent}
 @supports not selector(::-webkit-scrollbar){.app,.app *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}}
+img.evidence-img{object-fit:cover;display:block}

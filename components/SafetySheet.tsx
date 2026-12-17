@@ -40,7 +40,9 @@ const W = {
     faceRun: "Open camera", faceRunning: "Checking camera…", faceCapture: "Capture selfie", faceRetake: "Retake selfie", faceOk: "Camera check passed (simulated)", faceDenied: "Camera access is unavailable. Allow camera access, then try again.", faceCaptured: "Selfie captured locally. It was not uploaded.",
     doneTitle: "Verified helper (simulated)", doneBody: "In a real version, helpers would also be interviewed and could be removed after reports.", restart: "Start again", next: "Next",
     // evidence
-    evAdd: "Attach sample photo", evTitle: "Evidence photo", evNote: "Sample image only. It isn’t uploaded and is never shown publicly. Private evidence storage is planned.", evRemove: "Remove",
+    evAdd: "Add a photo (optional)", evTitle: "Evidence photo", evRemove: "Remove", evWorking: "Preparing photo…",
+    evNote: "Only add a photo if taking it didn’t put you at risk. It is stored privately and never shown in the app. Location and camera details are removed before upload.",
+    evBad: "This file couldn’t be used. Please pick a photo (JPEG, PNG or HEIC from your camera).",
   },
   my: {
     simBanner: "စမ်းသပ်မျက်နှာပြင်ဖြစ်သည်။ မည်သူ့ကိုမျှ ဆက်သွယ်ခြင်း၊ အရေးပေါ်ဌာန ခေါ်ခြင်း သို့မဟုတ် သင့်တည်နေရာအစစ်ကို သုံးခြင်း မပြုပါ။",
@@ -68,7 +70,9 @@ const W = {
     faceNote: "ကင်မရာစမ်းသပ်ခြင်းသာ ဖြစ်သည်။ ကျား၊ မ ခွဲခြားစစ်ဆေးခြင်း မပြုပါ။ စမ်းသပ်သူတိုင်း ဆက်လုပ်နိုင်ပါသည်။",
     faceRun: "ကင်မရာဖွင့်မည်", faceRunning: "ကင်မရာ စစ်ဆေးနေသည်…", faceCapture: "ဆယ်လ်ဖီ ရိုက်မည်", faceRetake: "ပြန်ရိုက်မည်", faceOk: "ကင်မရာစစ်ဆေးမှု အောင်မြင်သည် (စမ်းသပ်)", faceDenied: "ကင်မရာ မရရှိပါ။ ကင်မရာခွင့်ပြုပြီး ထပ်ကြိုးစားပါ။", faceCaptured: "ဆယ်လ်ဖီကို စက်ထဲတွင်သာ ဖမ်းယူထားပါသည်။ မတင်ပါ။",
     doneTitle: "စစ်ဆေးပြီး ကူညီသူ (စမ်းသပ်)", doneBody: "အစစ်ဗားရှင်းတွင် ကူညီသူများကို အင်တာဗျူးမည်ဖြစ်ပြီး တိုင်ကြားချက်ရှိပါက ဖယ်ရှားနိုင်သည်။", restart: "ပြန်စမည်", next: "ရှေ့သို့",
-    evAdd: "နမူနာဓာတ်ပုံ တွဲမည်", evTitle: "သက်သေဓာတ်ပုံ", evNote: "နမူနာပုံသာ ဖြစ်သည်။ မတင်ပါ၊ အများကို ဘယ်တော့မှ မပြပါ။ သီးသန့်သိမ်းဆည်းမှုကို စီစဉ်ထားသည်။", evRemove: "ဖယ်မည်",
+    evAdd: "ဓာတ်ပုံ ထည့်မည် (မဖြစ်မနေ မဟုတ်)", evTitle: "သက်သေဓာတ်ပုံ", evRemove: "ဖယ်မည်", evWorking: "ဓာတ်ပုံ ပြင်ဆင်နေသည်…",
+    evNote: "ဓာတ်ပုံရိုက်ခြင်းက သင့်ကို အန္တရာယ် မဖြစ်စေခဲ့မှသာ ထည့်ပါ။ သီးသန့်သိမ်းဆည်းပြီး အက်ပ်တွင် ဘယ်တော့မှ မပြပါ။ တည်နေရာနှင့် ကင်မရာ အချက်အလက်များကို မတင်မီ ဖယ်ရှားသည်။",
+    evBad: "ဤဖိုင်ကို သုံး၍မရပါ။ ဓာတ်ပုံတစ်ပုံ ရွေးပါ။",
   },
 };
 
@@ -357,19 +361,39 @@ export default function SafetySheet({ lang, initial = "menu", area, onClose }: {
   );
 }
 
-// ---------- evidence photo inside the report form (sample image only, never uploaded)
-export function EvidencePicker({ lang }: { lang: Lang }) {
+// ---------- evidence photo inside the report form (real upload, private, never shown)
+export function EvidencePicker({ lang, photo, onChange }: { lang: Lang; photo: Blob | null; onChange: (b: Blob | null) => void }) {
   const w = W[lang];
-  const [on, setOn] = useState(false);
-  if (!on) return <button className="ghost" type="button" onClick={() => setOn(true)}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Zm3 12 3-3 2 2 2-2 3 3M15.5 8.5h.01" /></svg>{w.evAdd} <SimTag text={w.simulated} /></button>;
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [bad, setBad] = useState(false);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!photo) { setUrl(null); return; }
+    const u = URL.createObjectURL(photo); setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [photo]);
+  async function pick(file: File | undefined) {
+    if (!file) return;
+    setBusy(true); setBad(false);
+    try { const { prepareEvidence } = await import("@/lib/evidence"); onChange(await prepareEvidence(file)); }
+    catch { setBad(true); onChange(null); }
+    finally { setBusy(false); if (input.current) input.current.value = ""; }
+  }
   return (
-    <div className="evidence">
-      <svg viewBox="0 0 120 80" className="evidence-img" aria-label={w.evTitle}>
-        <rect width="120" height="80" rx="8" className="sf-bg" />
-        <path d="M0 62 30 40l22 16 20-14 48 30v8H0Z" className="sf-body" />
-        <circle cx="88" cy="20" r="8" className="sf-head" />
-      </svg>
-      <div className="evidence-text"><b>{w.evTitle} <SimTag text={w.sample} /></b><small>{w.evNote}</small><button type="button" className="link-btn" onClick={() => setOn(false)}>{w.evRemove}</button></div>
+    <div className="field">
+      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+      {photo && url ? (
+        <div className="evidence">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={url} alt={w.evTitle} className="evidence-img" />
+          <div className="evidence-text"><b>{w.evTitle}</b><button type="button" className="link-btn" onClick={() => onChange(null)}>{w.evRemove}</button></div>
+        </div>
+      ) : (
+        <button className="ghost" type="button" disabled={busy} onClick={() => input.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Zm3 12 3-3 2 2 2-2 3 3M15.5 8.5h.01" /></svg>{busy ? w.evWorking : w.evAdd}</button>
+      )}
+      {bad && <small className="error">{w.evBad}</small>}
+      <small className="muted">{w.evNote}</small>
     </div>
   );
 }

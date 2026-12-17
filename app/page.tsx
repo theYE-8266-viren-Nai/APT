@@ -11,6 +11,7 @@ import { type Polygon } from "@/lib/geo";
 import { findRoutes, makeZoneLookup, nearestPath, scoreRoute, walkRoute, type LatLng, type RawRoute } from "@/lib/routing";
 import { planBus, type BusPlan, type BusRoute } from "@/lib/bus";
 import { hotspots, hotspotsOnRoute, snapToCell, type Hotspot } from "@/lib/hotspots";
+import { evidencePath, uuid } from "@/lib/evidence";
 import SafetySheet, { EvidencePicker, type SafetyView } from "@/components/SafetySheet";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
 import AssistantPanel from "@/components/AssistantPanel";
@@ -87,7 +88,7 @@ const T = {
     how: "How scores work",
     howBody: "Each area starts with an estimate from map data: how much of it is main road (a stand-in for lighting, since street lights aren’t mapped), how busy it is, and how close bus stops are. Once 3 people report incidents there, recent reports lower the score. Scores show reported risk, not whether a place is safe.",
     sos: "SOS", map: "Map", alertsTab: "Reports", reportTab: "Report", routeTab: "Route",
-    formTitle: "Report an incident", formZone: "Where", formWhat: "What happened?", formWhen: "When", formSubmit: "Submit anonymously", formDone: "Report added ✓",
+    formTitle: "Report an incident", formZone: "Where", formWhat: "What happened?", formWhen: "When", formSubmit: "Submit anonymously", formDone: "Report added ✓", formSending: "Sending…", photoFailed: "Report saved, but the photo didn’t upload. Check the connection.", photoOffline: "Report kept on this phone only. The photo wasn’t sent.",
     formNote: "Your report excludes your email, account ID and exact location. Please don’t include anyone’s name.",
     times: { morning: "Morning", afternoon: "Afternoon", evening: "Evening", night: "Night" },
     comments: "Comments and updates", commentsEmpty: "No comments yet. Share an update that could help others, like a broken light or a busy shop.",
@@ -135,7 +136,7 @@ const T = {
     how: "အမှတ်တွက်ပုံ",
     howBody: "နေရာတိုင်းကို မြေပုံဒေတာမှ ခန့်မှန်းထားသည် - လမ်းမကြီး အချိုး (လမ်းမီး ဒေတာမရှိ၍)၊ လူစည်ကားမှု နှင့် ဘတ်စ်ကားမှတ်တိုင် အကွာအဝေး။ လူ ၃ ဦး အစီရင်ခံပြီးနောက် လတ်တလော အစီရင်ခံချက်များက အမှတ်ကို လျှော့ချသည်။ အမှတ်သည် အစီရင်ခံထားသော အန္တရာယ်ကိုသာ ပြသည်၊ လုံခြုံကြောင်း အာမမခံပါ။",
     sos: "SOS", map: "မြေပုံ", alertsTab: "အစီရင်ခံချက်", reportTab: "အစီရင်ခံ", routeTab: "လမ်းကြောင်း",
-    formTitle: "ဖြစ်ရပ်ကို အစီရင်ခံပါ", formZone: "နေရာ", formWhat: "ဘာဖြစ်ခဲ့သလဲ?", formWhen: "အချိန်", formSubmit: "အမည်မဖော်ဘဲ ပို့မည်", formDone: "ပို့ပြီးပါပြီ ✓",
+    formTitle: "ဖြစ်ရပ်ကို အစီရင်ခံပါ", formZone: "နေရာ", formWhat: "ဘာဖြစ်ခဲ့သလဲ?", formWhen: "အချိန်", formSubmit: "အမည်မဖော်ဘဲ ပို့မည်", formDone: "ပို့ပြီးပါပြီ ✓", formSending: "ပို့နေသည်…", photoFailed: "အစီရင်ခံစာ သိမ်းပြီး၊ သို့သော် ဓာတ်ပုံ မတင်နိုင်ပါ။ အင်တာနက်ကို စစ်ပါ။", photoOffline: "အစီရင်ခံစာကို ဤဖုန်းတွင်သာ သိမ်းထားသည်။ ဓာတ်ပုံ မပို့ရသေးပါ။",
     formNote: "အစီရင်ခံစာတွင် အီးမေးလ်၊ အကောင့် ID နှင့် တည်နေရာအတိအကျ မပါပါ။ မည်သူ့အမည်ကိုမျှ မထည့်ပါနှင့်။",
     times: { morning: "မနက်", afternoon: "နေ့လယ်", evening: "ညနေ", night: "ည" },
     comments: "မှတ်ချက်နှင့် အခြေအနေသစ်များ", commentsEmpty: "မှတ်ချက် မရှိသေးပါ။ မီးပျက်နေခြင်း၊ ဆိုင်ဖွင့်ထားခြင်း စသည့် အခြားသူများကို အထောက်အကူဖြစ်မည့် အချက်များ မျှဝေပါ။",
@@ -241,6 +242,9 @@ export default function Home() {
   const [sos, setSos] = useState<SafetyView | null>(null);
   const [form, setForm] = useState<{ zone: string; category: Category | null; time: string; spot: LatLng | null }>({ zone: "demo-a", category: null, time: "evening", spot: null });
   const [shared, setShared] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [photo, setPhoto] = useState<Blob | null>(null);
+  const [photoMsg, setPhotoMsg] = useState<string | null>(null);
   const [remoteComments, setRemoteComments] = useState<Comment[]>([]);
   const [localComments, setLocalComments] = useState<Comment[]>([]);
   const [hiddenComments, setHiddenComments] = useState<string[]>([]);
@@ -509,25 +513,39 @@ export default function Home() {
 
   function openComposer(zoneId?: string) {
     setForm((f) => ({ ...f, zone: zoneId ?? selected?.id ?? f.zone, category: null, spot: null }));
-    setComposer(true);
+    setPhotoMsg(null); setComposer(true);
   }
   async function submitReport() {
     if (!email) { setAccountOpen(true); return; }
-    if (!form.category) return;
-    const row = { zone_id: form.zone, category: form.category, time_of_day: form.time, device_id: deviceId, cell_lat: form.spot?.lat ?? null, cell_lng: form.spot?.lng ?? null };
+    if (!form.category || sending) return;
+    const id = uuid();
+    const row = { id, zone_id: form.zone, category: form.category, time_of_day: form.time, device_id: deviceId, cell_lat: form.spot?.lat ?? null, cell_lng: form.spot?.lng ?? null };
     let saved = false;
-    if (db === "live") {
-      let { error } = await createClient().from("reports").insert(row);
-      // older database without the location columns: save the report without them
-      if (error && form.spot) ({ error } = await createClient().from("reports").insert({ zone_id: row.zone_id, category: row.category, time_of_day: row.time_of_day, device_id: row.device_id }));
-      if (!error) { saved = true; await loadRemote(); }
-      else if (error.code === "42501" || error.code === "401") { await createClient().auth.signOut({ scope: "local" }); setAccountOpen(true); return; }
-    }
-    if (!saved) setLocalReports((c) => [{ ...row, id: "local-" + Date.now(), created_at: new Date().toISOString() }, ...c]);
+    let photoNote: string | null = null;
+    setSending(true);
+    try {
+      if (db === "live") {
+        let { error } = await createClient().from("reports").insert(row);
+        // older database without the location columns: save the report without them
+        if (error && form.spot) ({ error } = await createClient().from("reports").insert({ id, zone_id: row.zone_id, category: row.category, time_of_day: row.time_of_day, device_id: row.device_id }));
+        if (!error) {
+          saved = true;
+          if (photo) {
+            // private bucket, path tied to the report; the database drops the uploader's account ID
+                        const up = await createClient().storage.from("evidence").upload(evidencePath(id), photo, { contentType: "image/jpeg", upsert: false });
+            if (up.error) photoNote = t.photoFailed;
+          }
+          await loadRemote();
+        }
+        else if (error.code === "42501" || error.code === "401") { await createClient().auth.signOut({ scope: "local" }); setAccountOpen(true); return; }
+      }
+      if (!saved) { setLocalReports((c) => [{ ...row, id: "local-" + Date.now(), created_at: new Date().toISOString() }, ...c]); if (photo) photoNote = t.photoOffline; }
+    } finally { setSending(false); }
     setNow(new Date());
     const z = zoneById.get(form.zone); if (z) select(z);
+    setPhoto(null); setPhotoMsg(photoNote);
     setShared(true);
-    window.setTimeout(() => { setComposer(false); setShared(false); }, 900);
+    window.setTimeout(() => { setComposer(false); setShared(false); }, photoNote ? 3500 : 900);
   }
 
   const groups = useMemo(() => {
@@ -813,9 +831,10 @@ export default function Home() {
             <fieldset className="field"><legend>{t.formWhen}</legend>
               <div className="choices four">{(Object.keys(t.times) as (keyof typeof t.times)[]).map((k) => <button key={k} type="button" aria-pressed={form.time === k} className={form.time === k ? "on" : ""} onClick={() => setForm({ ...form, time: k })}>{t.times[k]}</button>)}</div>
             </fieldset>
-            <EvidencePicker lang={lang} />
+            <EvidencePicker lang={lang} photo={photo} onChange={(b) => { setPhoto(b); setPhotoMsg(null); }} />
             <p className="note"><Icon name="shield" />{t.formNote}</p>
-            <button className="primary wide" type="button" onClick={submitReport} disabled={!form.category}>{shared ? t.formDone : t.formSubmit}</button>
+            {photoMsg && <p className="warn-text small" role="status">{photoMsg}</p>}
+            <button className="primary wide" type="button" onClick={submitReport} disabled={!form.category || sending}>{shared ? t.formDone : sending ? t.formSending : t.formSubmit}</button>
           </section>
         </div>
       )}

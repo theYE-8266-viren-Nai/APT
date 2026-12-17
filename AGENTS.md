@@ -12,7 +12,7 @@ Read `CLAUDE.md` (rules) and `CONTEXT.md` (decisions, formula, data) first. Prod
 ## Where things are
 
 - `app/page.tsx`: the whole UI (EN/MY text in the `T` dictionary at the top). `app/globals.css`: theme and layout.
-- `components/SafetySheet.tsx`: all simulated safety screens (SOS menu, Silent SOS, live location, Nearby Helpers, helper NRC + face check) and the evidence photo picker, with their own EN/MY text.
+- `components/SafetySheet.tsx`: all simulated safety screens (SOS menu, Silent SOS, live location, Nearby Helpers, helper NRC + face check) and the real evidence photo picker, with their own EN/MY text. `lib/evidence.ts` re-encodes photos (strips metadata).
 - `components/AccountSheet.tsx`: Supabase email/password signup, sign-in and sign-out. Women-only registration uses a self-declaration. No camera or ID is requested.
 - `components/CommunityPanel.tsx`: simulated 3D community levels, seeded chat bubbles, replies and reactions for each selected area. Signed-in messages are stored in `community_messages`.
 - `components/LeafletMap.tsx`: Leaflet map, OpenStreetMap tiles, ward colours, routes, pins, hotspots.
@@ -41,6 +41,8 @@ Labels must match the UI: **Real**, **Simulated**, **Planned**.
 - [x] Light/dark theme, mobile layout, Burmese text (machine-written, needs checking)
 - [x] Map-first layout (17 Dec, chosen from mockups 01 + 03): full-screen map; phone has a sliding bottom sheet with Area / Route / Reports and a bottom nav; desktop has a floating side panel with tabs. Route tab is the "Where are you walking to?" commute planner. Mockups in `mockups/` (not committed unless asked)
 
+- [x] Evidence photo: optional, one per report, re-encoded on the phone (no GPS/metadata), uploaded to the private `evidence` bucket after the report saves; never shown in the app. Needs `supabase/migrations/20261218_evidence.sql` (also in `setup.sql`)
+
 ### Done (Simulated)
 
 Every screen shows a "Simulated" banner or tag. Nothing contacts anyone, reads the real location, uploads a file or stores an NRC.
@@ -51,7 +53,7 @@ Every screen shows a "Simulated" banner or tag. Nothing contacts anyone, reads t
 - [x] Nearby Helpers: 3 made-up profiles; she chooses to alert; only the approximate area is shared until she accepts one; accept/decline; cancel
 - [x] Signup camera check: real browser camera preview and local selfie capture, then an intentionally simulated pass for every tester. No gender classification or upload.
 - [x] Helper check: fake sample NRC `12/DEMO(N)000000` and sample-only face comparison.
-- [x] Evidence photo in the report form: attaches a drawn sample image only, never uploaded or public
+- [x] ~~Evidence photo (simulated)~~ now **Real**, see below
 
 ### To do, 18 Dec morning (in this order)
 

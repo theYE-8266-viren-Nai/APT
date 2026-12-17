@@ -12,7 +12,7 @@ Q: How do I find the safest route?
 A: Open Route, choose a starting point and destination, and compare the available routes. Sate Cha highlights a recommended route using reported risk and map conditions. Treat it as guidance, not a guarantee of safety.
 
 Q: What should I do if I experience sexual harassment?
-A: Move toward a public, well-lit, populated place if possible. Contact someone you trust, use SOS or location sharing if available, and report the incident in Sate Cha when you are safe. You can report anonymously and add text or other evidence.
+A: Move toward a public, well-lit, populated place if possible. Contact someone you trust, use SOS or location sharing if available, and report the incident in Sate Cha when you are safe. You can report anonymously and add an optional photo.
 
 Q: Where do I find SOS?
 A: Use the SOS button in the top bar or bottom navigation. It provides options such as calling emergency services or sharing your location. Sate Cha does not dispatch emergency services automatically.
@@ -24,7 +24,7 @@ Q: Can I report anonymously?
 A: You need to sign in to submit. Reports exclude email and account ID. A random device ID helps compare reports and is hidden from the public. Anyone can browse the map.
 
 Q: What evidence can I add?
-A: Add text and, when configured, image, video, or voice evidence. Only collect evidence if doing so does not put you or someone else at greater risk.
+A: You can add one optional photo to a report. It is stored privately, never shown in the app, and its location details are removed before upload. Only take a photo if doing so does not put you or someone else at greater risk.
 
 Q: What are community alerts?
 A: Community alerts summarize recent reports that meet the app's visibility threshold. They are community information and may not represent a confirmed or live incident.
