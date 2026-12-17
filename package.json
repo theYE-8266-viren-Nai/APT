@@ -12,6 +12,7 @@
   "dependencies": {
     "@supabase/ssr": "latest",
     "@supabase/supabase-js": "latest",
+    "@vapi-ai/web": "latest",
     "leaflet": "^1.9.4",
     "next": "latest",
     "react": "latest",

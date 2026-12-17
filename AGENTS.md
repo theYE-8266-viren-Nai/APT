@@ -86,3 +86,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Assistant architecture
+
+- The Sate Cha assistant lives on `feature/sate-cha-vapi-assistant` and is opened from both the floating button and header.
+- Typed messages call `app/api/assistant/route.ts`; OpenRouter credentials remain server-side.
+- Vapi is an optional browser voice layer configured with `NEXT_PUBLIC_VAPI_PUBLIC_KEY` and `NEXT_PUBLIC_VAPI_ASSISTANT_ID`.
+- Assistant context is limited to the selected in-memory map place and seeded alerts. It must not claim to dispatch emergency services.

@@ -12,6 +12,7 @@ import { findRoutes, makeZoneLookup, nearestPath, scoreRoute, type LatLng } from
 import { hotspots, hotspotsOnRoute, snapToCell, type Hotspot } from "@/lib/hotspots";
 import SafetySheet, { EvidencePicker, type SafetyView } from "@/components/SafetySheet";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
+import AssistantPanel from "@/components/AssistantPanel";
 
 const LeafletMap = dynamic(() => import("@/components/LeafletMap"), { ssr: false, loading: () => <div className="leaflet-host loading">Loading map…</div> });
 
@@ -182,6 +183,7 @@ function Icon({ name }: { name: string }) {
     close: "M6 6l12 12M18 6 6 18",
     phone: "M6 3h3l1.4 4-2 1.4a16 16 0 0 0 5.2 5.2l1.4-2 4 1.4v3c0 1.1-.9 2-2 2C10.4 18 6 13.6 6 8V5c0-1.1.9-2 2-2Z",
     image: "M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Zm3 12 3-3 2 2 2-2 3 3M15.5 8.5h.01",
+    chat: "M20 11.5a7.5 7.5 0 0 1-8 7.5 8.7 8.7 0 0 1-3-.5L4 20l1.5-4A7.5 7.5 0 1 1 20 11.5Z M8 11h.01M12 11h.01M16 11h.01",
     search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4",
     locate: "M12 2v3M12 19v3M2 12h3M19 12h3M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
     route: "M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6 15V9a4 4 0 0 1 4-4h6M18 9v6a4 4 0 0 1-4 4H8",
@@ -220,6 +222,7 @@ export default function Home() {
   const [commentText, setCommentText] = useState("");
   const [commentMsg, setCommentMsg] = useState<string | null>(null);
   const [commentsDb, setCommentsDb] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   // route planner
   const [from, setFrom] = useState<Place | null>(null);
@@ -445,6 +448,7 @@ export default function Home() {
       <header className="topbar">
         <a className="brand" href="#top"><span className="brand-mark">✦</span>SATE CHA</a>
         <div className="top-actions">
+          <button className="assistant-header-button" type="button" onClick={() => setAssistantOpen(true)}><Icon name="chat" />Ask Sate Cha</button>
           <button className="chip" type="button" onClick={() => setLang(my ? "en" : "my")} aria-label="Switch language">{my ? "EN" : "မြန်မာ"}</button>
           <button className="chip" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light" : "Dark"}</button>
           <button className="sos-chip" type="button" onClick={() => setSos("menu")}><Icon name="shield" />{t.sos}</button>
@@ -661,6 +665,14 @@ export default function Home() {
       )}
 
       {sos && <SafetySheet lang={lang} initial={sos} area={selected && !selected.is_demo ? zName(selected) : null} onClose={() => setSos(null)} />}
+      <button className="assistant-fab" type="button" onClick={() => setAssistantOpen(true)} aria-label="Open Sate Cha assistant"><Icon name="chat" /><span>Ask Sate Cha</span></button>
+      <AssistantPanel
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+        selectedPlace={selected ? { name: zName(selected), area: tName(selected), safety: s ? status(s.colour) : "unknown", factors: s ? reasons(selected, lang) : [] } : { name: "Yangon", area: "Yangon", safety: "unknown", factors: [] }}
+        alerts={visibleReports.map((r) => { const z = zoneById.get(r.zone_id); return [categoryWords[r.category][lang], z ? zName(z) : "Yangon", timeAgo(r.created_at, now, lang)]; })}
+        language={lang}
+      />
     </main>
   );
 }
