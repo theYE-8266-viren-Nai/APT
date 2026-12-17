@@ -153,6 +153,7 @@ const zones = Z.map((z) => {
   const base = 0.4 * lighting + 0.35 * crowd + 0.25 * transport;
   let id = z.level === "township" ? "t-" + z.township.id : slug(z.township.id + "-" + (z.name || z.osm));
   while (used.has(id)) id += "-" + z.osm; used.add(id);
+  z.outId = id;
   return {
     id, name: z.level === "township" ? z.township.name : z.name, name_mm: z.level === "township" ? z.township.name_mm : z.name_mm,
     level: z.level, township_id: z.township.id, township: z.township.name, township_mm: z.township.name_mm,
@@ -178,6 +179,10 @@ fs.writeFileSync(path.join(outDir, "zones.json"), JSON.stringify({
   formula: "base = 0.40*lighting + 0.35*crowd + 0.25*transport; zones with fewer than 3 reports never show red (display floor 40)",
   zones,
 }));
+// bus stops for search, with the zone each stop sits in
+const stopOut = rows.map((r) => { const z = findZone(+r[2], +r[1]); return z && z.outId ? { id: r[0], name: r[3], name_mm: r[4], road: r[5], lat: +(+r[1]).toFixed(5), lng: +(+r[2]).toFixed(5), zone_id: z.outId } : null; }).filter(Boolean);
+fs.writeFileSync(path.join(outDir, "stops.json"), JSON.stringify({ source: "YBS-Data by thantthet (CC BY-SA 4.0), May 2019", stops: stopOut }));
+console.log("stops with zone", stopOut.length);
 fs.writeFileSync(path.join(outDir, "townships.json"), JSON.stringify({
   townships: T.map((t) => ({ id: t.id, name: t.name, name_mm: t.name_mm, ward_coverage: Math.round(t.wardCoverage * 100), polygon: simplify(t.rs, 0.0002) })),
 }));

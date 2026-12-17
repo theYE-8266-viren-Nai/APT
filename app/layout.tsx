@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Hackathon App",
-  description: "A Next.js and Supabase hackathon starter",
+  title: "Sate Cha",
+  description: "Reported risk for women across Yangon wards",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
