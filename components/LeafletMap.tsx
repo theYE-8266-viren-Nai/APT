@@ -43,6 +43,8 @@ export default function LeafletMap(p: Props) {
   const overlay = useRef<L.LayerGroup | null>(null);
   const hotLayer = useRef<L.LayerGroup | null>(null);
   const townshipLayers = useRef<L.Polygon[]>([]);
+  const zoneRenderer = useRef<L.Canvas | null>(null);
+  const routeRenderer = useRef<L.Canvas | null>(null);
   const cb = useRef(p);
   cb.current = p;
 
@@ -53,6 +55,14 @@ export default function LeafletMap(p: Props) {
     map.current = m;
     tiles.current = L.tileLayer(TILE_URL, { attribution: ATTRIB, maxZoom: 19, className: "osm-tiles" }).addTo(m);
     const renderer = L.canvas({ padding: 0.3, tolerance: 4 });
+    zoneRenderer.current = renderer;
+    // Routes and pins draw on their own canvas in a pane that ignores the pointer.
+    // Without this, that canvas sits on top of the ward canvas and swallows clicks,
+    // so wards could not be selected after a route or "My location" was shown.
+    const routePane = m.createPane("routes");
+    routePane.style.zIndex = "450";
+    routePane.style.pointerEvents = "none";
+    routeRenderer.current = L.canvas({ pane: "routes", padding: 0.3 });
     for (const z of cb.current.zones) {
       const layer = L.polygon(toLatLngs(z.polygon), { renderer, weight: 0.8, fillOpacity: 0.32, color: "#160d28", fillColor: "#888" });
       layer.bindTooltip(z.label, { sticky: true, direction: "top", className: "zone-tip" });
@@ -110,17 +120,17 @@ export default function LeafletMap(p: Props) {
     for (const r of sorted) {
       const ll = r.coords.map(([lon, lat]) => [lat, lon] as [number, number]);
       if (r.best) {
-        L.polyline(ll, { color: "#ffffff", weight: 9, opacity: 0.9, interactive: false }).addTo(g);
-        L.polyline(ll, { color: "#ed4f83", weight: 6, opacity: 1, interactive: false }).addTo(g);
+        L.polyline(ll, { renderer: routeRenderer.current ?? undefined, color: "#ffffff", weight: 9, opacity: 0.9, interactive: false }).addTo(g);
+        L.polyline(ll, { renderer: routeRenderer.current ?? undefined, color: "#ed4f83", weight: 6, opacity: 1, interactive: false }).addTo(g);
       } else {
-        L.polyline(ll, { color: p.theme === "dark" ? "#f6bd76" : "#8a5a00", weight: 5, opacity: 0.95, dashArray: "2 10", interactive: false }).addTo(g);
+        L.polyline(ll, { renderer: routeRenderer.current ?? undefined, color: p.theme === "dark" ? "#f6bd76" : "#8a5a00", weight: 5, opacity: 0.95, dashArray: "2 10", interactive: false }).addTo(g);
       }
     }
     // dotted link from a pin to the nearest walkable path, when they are apart
-    for (const pt of [p.start, p.end]) if (pt?.snapped && (pt.snapGap ?? 0) > 15) L.polyline([[pt.lat, pt.lng], [pt.snapped.lat, pt.snapped.lng]], { color: "#ffffff", weight: 3, dashArray: "1 7", opacity: 0.9, interactive: false }).addTo(g);
+    for (const pt of [p.start, p.end]) if (pt?.snapped && (pt.snapGap ?? 0) > 15) L.polyline([[pt.lat, pt.lng], [pt.snapped.lat, pt.snapped.lng]], { renderer: routeRenderer.current ?? undefined, color: "#ffffff", weight: 3, dashArray: "1 7", opacity: 0.9, interactive: false }).addTo(g);
     if (p.start) L.marker([p.start.lat, p.start.lng], { icon: pin("start", "A"), interactive: false }).addTo(g);
     if (p.end) L.marker([p.end.lat, p.end.lng], { icon: pin("end", "B"), interactive: false }).addTo(g);
-    if (p.me) L.circleMarker([p.me.lat, p.me.lng], { radius: 8, color: "#fff", weight: 2, fillColor: "#4aa3ff", fillOpacity: 1, interactive: false }).addTo(g);
+    if (p.me) L.circleMarker([p.me.lat, p.me.lng], { renderer: routeRenderer.current ?? undefined, radius: 8, color: "#fff", weight: 2, fillColor: "#4aa3ff", fillOpacity: 1, interactive: false }).addTo(g);
   }, [p.routes, p.start, p.end, p.me, p.theme]);
 
   // reported hotspots: soft circles about one grid cell wide, never exact points
@@ -129,9 +139,9 @@ export default function LeafletMap(p: Props) {
     g.clearLayers();
     for (const h of p.hotspots) {
       const strength = Math.min(1, h.weight / 10);
-      L.circle([h.lat, h.lng], { radius: 140, stroke: false, fillColor: "#f15d6d", fillOpacity: 0.18 + 0.25 * strength, interactive: true })
+      L.circle([h.lat, h.lng], { renderer: zoneRenderer.current ?? undefined, radius: 140, stroke: false, fillColor: "#f15d6d", fillOpacity: 0.18 + 0.25 * strength, interactive: true })
         .bindTooltip(p.hotspotLabel(h.count), { direction: "top", className: "zone-tip" }).addTo(g);
-      L.circle([h.lat, h.lng], { radius: 70, stroke: false, fillColor: "#f15d6d", fillOpacity: 0.25 + 0.3 * strength, interactive: false }).addTo(g);
+      L.circle([h.lat, h.lng], { renderer: zoneRenderer.current ?? undefined, radius: 70, stroke: false, fillColor: "#f15d6d", fillOpacity: 0.25 + 0.3 * strength, interactive: false }).addTo(g);
     }
   }, [p.hotspots, p.hotspotLabel]);
 
