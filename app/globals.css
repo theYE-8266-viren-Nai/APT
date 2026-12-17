@@ -191,3 +191,4 @@ html:has(.app.light) body{background:#fff6fa}
 .error{margin:0;color:var(--coral);font-size:.85rem}
 .route-list li.alt .route-swatch{border-top:4px dotted var(--warm)}
 .dark-tiles .osm-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}
+.warn-text{margin:0;color:var(--warm)}

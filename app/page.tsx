@@ -8,7 +8,7 @@ import townshipData from "@/data/townships.json";
 import stopData from "@/data/stops.json";
 import { createClient } from "@/lib/supabase/client";
 import { type Polygon } from "@/lib/geo";
-import { findRoutes, makeZoneLookup, scoreRoute, type LatLng } from "@/lib/routing";
+import { findRoutes, makeZoneLookup, nearestPath, scoreRoute, type LatLng } from "@/lib/routing";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
 
 const LeafletMap = dynamic(() => import("@/components/LeafletMap"), { ssr: false, loading: () => <div className="leaflet-host loading">Loading map…</div> });
@@ -34,7 +34,7 @@ type Township = { id: string; name: string; name_mm: string | null; polygon: Pol
 type Stop = { id: string; name: string; name_mm: string; road: string; lat: number; lng: number; zone_id: string };
 type StoredReport = Report & { time_of_day: string };
 type Lang = "en" | "my";
-type Place = LatLng & { label: string };
+type Place = LatLng & { label: string; snapGap?: number; snapped?: LatLng };
 type RouteOption = { id: string; coords: number[][]; distance: number; minutes: number; score: number; weakest: Zone | null; weakestScore: number };
 
 const zones = zonesData.zones as Zone[];
@@ -84,7 +84,7 @@ const T = {
     demoTrip: "Demo trip: Hledan → Hlaing", min: "min walk", routeScore: "score", weakest: "Lowest-scoring area on the way", suggested: "Suggested",
     shortest: "Shortest", lowerRisk: "Lower reported risk", sameRoute: "The shortest route is also the lowest-risk option found.",
     routeFail: "Couldn’t get routes right now. Check the connection and try again.",
-    routeNote: "Walking routes come from routing.openstreetmap.de, which receives the two points (not stored by Sate Cha). Route scores average the areas you pass, weighted by distance. They are estimates, not a guarantee of safety.",
+    routeNote: "Walking routes come from routing.openstreetmap.de, which receives the two points (not stored by Sate Cha). They follow public paths only, so they go around roads marked private or no entry on OpenStreetMap, such as gated compounds and campuses. Route scores average the areas you pass, weighted by distance. They are estimates, not a guarantee of safety.",
   },
   my: {
     tagline: "မသွားမီ နေရာကို စစ်ကြည့်ပါ။ လမ်းကြောင်းများ နှိုင်းယှဉ်ပါ။ ဖြစ်ခဲ့သည်ကို အမည်မဖော်ဘဲ အစီရင်ခံပါ။",
@@ -116,7 +116,7 @@ const T = {
     demoTrip: "နမူနာခရီး - လှည်းတန်း → လှိုင်", min: "မိနစ်", routeScore: "အမှတ်", weakest: "လမ်းတစ်လျှောက် အမှတ်အနိမ့်ဆုံးနေရာ", suggested: "အကြံပြု",
     shortest: "အတိုဆုံး", lowerRisk: "အန္တရာယ် နည်းသည်ဟု အစီရင်ခံ", sameRoute: "အတိုဆုံးလမ်းကြောင်းသည် အန္တရာယ်အနည်းဆုံး လမ်းကြောင်းလည်း ဖြစ်သည်။",
     routeFail: "လမ်းကြောင်း မရရှိပါ။ အင်တာနက်ကို စစ်ပြီး ထပ်ကြိုးစားပါ။",
-    routeNote: "လမ်းကြောင်းများကို routing.openstreetmap.de မှ ရယူသည် (Sate Cha က မသိမ်းပါ)။ အမှတ်သည် ခန့်မှန်းချက်သာ ဖြစ်ပြီး လုံခြုံမှုကို အာမမခံပါ။",
+    routeNote: "လမ်းကြောင်းများကို routing.openstreetmap.de မှ ရယူသည် (Sate Cha က မသိမ်းပါ)။ ဝင်ခွင့်မရှိသော လမ်းများ (ဥပမာ ဝင်းအတွင်းလမ်း) ကို ရှောင်သည်။ အမှတ်သည် ခန့်မှန်းချက်သာ ဖြစ်ပြီး လုံခြုံမှုကို အာမမခံပါ။",
   },
 };
 
@@ -295,11 +295,18 @@ export default function Home() {
 
   function onMapClick(p: LatLng) {
     if (!picking) return;
+    const which = picking;
     const z = zoneAt(p.lng, p.lat);
-    const label = z ? `${z.name}${z.level === "ward" ? ", " + z.township : ""}` : `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`;
-    if (picking === "from") setFrom({ ...p, label }); else setTo({ ...p, label });
+    const area = z ? `${z.name}${z.level === "ward" ? ", " + z.township : ""}` : `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`;
+    const set = which === "from" ? setFrom : setTo;
+    set({ ...p, label: area });
     setRawRoutes([]);
-    setPicking(picking === "from" && !to ? "to" : null);
+    setPicking(which === "from" && !to ? "to" : null);
+    // name the pin after the nearest walkable street, and remember how far that path is
+    nearestPath(p).then((n) => {
+      if (!n) return;
+      set((cur) => (cur && cur.lat === p.lat && cur.lng === p.lng ? { ...cur, label: n.name ? `${n.name} · ${area}` : area, snapGap: n.distance, snapped: n.location } : cur));
+    });
   }
   function onZoneClick(id: string) {
     const z = zoneById.get(id); if (z) select(z, { scroll: true });
@@ -426,6 +433,7 @@ export default function Home() {
                 );
               })}
             </div>
+            {[from, to].map((pl, i) => pl?.snapGap && pl.snapGap > 60 ? <p key={i} className="warn-text small">{my ? `${i ? "B" : "A"} သည် အနီးဆုံး လမ်းလျှောက်လမ်းမှ မီတာ ${Math.round(pl.snapGap)} ဝေးသည်။ လမ်းကြောင်းကို ထိုလမ်းမှ စတွက်သည်။` : `${i ? "B" : "A"} is ${Math.round(pl.snapGap)} m from the nearest public path, so the route ${i ? "ends" : "starts"} there.`}</p> : null)}
             <p className="muted small">{my ? "အပေါ်တွင် ရှာပြီး A သို့မဟုတ် B ကိုလည်း နှိပ်နိုင်သည်။" : "You can also search above and tap A or B on a result."}</p>
             <div className="trip-actions">
               <button className="primary" type="button" disabled={!from || !to || routeState === "loading"} onClick={() => runRoutes()}><Icon name="route" />{routeState === "loading" ? t.finding : t.findRoutes}</button>

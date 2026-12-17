@@ -7,6 +7,7 @@ import L from "leaflet";
 export type MapZone = { id: string; polygon: number[][][]; label: string };
 export type MapRoute = { id: string; coords: number[][]; best: boolean };
 export type LatLng = { lat: number; lng: number };
+type Pin = LatLng & { snapped?: LatLng; snapGap?: number };
 
 type Props = {
   zones: MapZone[];
@@ -18,8 +19,8 @@ type Props = {
   onMapClick: (p: LatLng) => void;
   onZoneClick: (id: string, p: LatLng) => void;
   routes: MapRoute[];
-  start: LatLng | null;
-  end: LatLng | null;
+  start: Pin | null;
+  end: Pin | null;
   me: LatLng | null;
   fit: { key: number; bounds: [number, number][] } | null; // [lat, lng] points to fit
 };
@@ -94,6 +95,8 @@ export default function LeafletMap(p: Props) {
         L.polyline(ll, { color: p.theme === "dark" ? "#f6bd76" : "#8a5a00", weight: 5, opacity: 0.95, dashArray: "2 10", interactive: false }).addTo(g);
       }
     }
+    // dotted link from a pin to the nearest walkable path, when they are apart
+    for (const pt of [p.start, p.end]) if (pt?.snapped && (pt.snapGap ?? 0) > 15) L.polyline([[pt.lat, pt.lng], [pt.snapped.lat, pt.snapped.lng]], { color: "#ffffff", weight: 3, dashArray: "1 7", opacity: 0.9, interactive: false }).addTo(g);
     if (p.start) L.marker([p.start.lat, p.start.lng], { icon: pin("start", "A"), interactive: false }).addTo(g);
     if (p.end) L.marker([p.end.lat, p.end.lng], { icon: pin("end", "B"), interactive: false }).addTo(g);
     if (p.me) L.circleMarker([p.me.lat, p.me.lng], { radius: 8, color: "#fff", weight: 2, fillColor: "#4aa3ff", fillOpacity: 1, interactive: false }).addTo(g);

@@ -62,3 +62,13 @@ export async function findRoutes<T extends ZoneLike & { centroid: number[] }>(st
   const seen = new Set<string>();
   return all.filter((r) => { const k = Math.round(r.distance / 20).toString(); if (seen.has(k)) return false; seen.add(k); return true; });
 }
+
+/** Nearest walkable path to a point: its street name, snapped location and distance in metres. */
+export async function nearestPath(p: LatLng): Promise<{ name: string; location: LatLng; distance: number } | null> {
+  try {
+    const res = await fetch(`https://routing.openstreetmap.de/routed-foot/nearest/v1/foot/${p.lng.toFixed(6)},${p.lat.toFixed(6)}?number=1`);
+    const j = await res.json();
+    const w = j.waypoints?.[0];
+    return w ? { name: w.name ?? "", location: { lng: w.location[0], lat: w.location[1] }, distance: w.distance } : null;
+  } catch { return null; }
+}
