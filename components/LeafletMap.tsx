@@ -1,0 +1,109 @@
+"use client";
+
+// Street map (CARTO tiles over OpenStreetMap data) with wards drawn as a coloured layer.
+import { useEffect, useRef } from "react";
+import L from "leaflet";
+
+export type MapZone = { id: string; polygon: number[][][]; label: string };
+export type MapRoute = { id: string; coords: number[][]; best: boolean };
+export type LatLng = { lat: number; lng: number };
+
+type Props = {
+  zones: MapZone[];
+  townships: { id: string; polygon: number[][][] }[];
+  colours: Record<string, string>; // zone id -> css colour
+  selectedId: string | null;
+  theme: "dark" | "light";
+  picking: boolean;
+  onMapClick: (p: LatLng) => void;
+  onZoneClick: (id: string, p: LatLng) => void;
+  routes: MapRoute[];
+  start: LatLng | null;
+  end: LatLng | null;
+  me: LatLng | null;
+  fit: { key: number; bounds: [number, number][] } | null; // [lat, lng] points to fit
+};
+
+// Standard OpenStreetMap tiles (light use, with attribution). Dark mode inverts them with CSS.
+const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const ATTRIB = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const toLatLngs = (poly: number[][][]) => poly.map((ring) => ring.map(([lon, lat]) => [lat, lon] as [number, number]));
+const pin = (cls: string, text: string) => L.divIcon({ className: "", html: `<div class="map-pin ${cls}">${text}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+
+export default function LeafletMap(p: Props) {
+  const el = useRef<HTMLDivElement>(null);
+  const map = useRef<L.Map | null>(null);
+  const tiles = useRef<L.TileLayer | null>(null);
+  const zoneLayers = useRef(new Map<string, L.Polygon>());
+  const overlay = useRef<L.LayerGroup | null>(null);
+  const cb = useRef(p);
+  cb.current = p;
+
+  // create once
+  useEffect(() => {
+    if (!el.current || map.current) return;
+    const m = L.map(el.current, { preferCanvas: true, zoomControl: true, attributionControl: true }).setView([16.85, 96.15], 12);
+    map.current = m;
+    tiles.current = L.tileLayer(TILE_URL, { attribution: ATTRIB, maxZoom: 19, className: "osm-tiles" }).addTo(m);
+    const renderer = L.canvas({ padding: 0.3, tolerance: 4 });
+    for (const z of cb.current.zones) {
+      const layer = L.polygon(toLatLngs(z.polygon), { renderer, weight: 0.8, fillOpacity: 0.32, color: "#160d28", fillColor: "#888" });
+      layer.bindTooltip(z.label, { sticky: true, direction: "top", className: "zone-tip" });
+      layer.on("click", (e: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(e);
+        if (cb.current.picking) cb.current.onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng });
+        else cb.current.onZoneClick(z.id, { lat: e.latlng.lat, lng: e.latlng.lng });
+      });
+      layer.addTo(m);
+      zoneLayers.current.set(z.id, layer);
+    }
+    for (const t of cb.current.townships) L.polygon(toLatLngs(t.polygon), { renderer, interactive: false, fill: false, weight: 2, color: "#ed4f83", opacity: 0.55 }).addTo(m);
+    overlay.current = L.layerGroup().addTo(m);
+    m.on("click", (e: L.LeafletMouseEvent) => { if (cb.current.picking) cb.current.onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng }); });
+    const pts = cb.current.townships.flatMap((t) => t.polygon.flat()).map(([lon, lat]) => [lat, lon] as [number, number]);
+    m.fitBounds(L.latLngBounds(pts), { padding: [10, 10] });
+    return () => { m.remove(); map.current = null; zoneLayers.current.clear(); };
+  }, []);
+
+  // theme: dark mode darkens the tiles via CSS
+  useEffect(() => { el.current?.classList.toggle("dark-tiles", p.theme === "dark"); }, [p.theme]);
+
+  // zone colours and selection
+  useEffect(() => {
+    for (const [id, layer] of zoneLayers.current) {
+      const sel = id === p.selectedId;
+      layer.setStyle({ fillColor: p.colours[id] ?? "#888", fillOpacity: sel ? 0.55 : 0.32, weight: sel ? 3 : 0.8, color: sel ? (p.theme === "dark" ? "#ffffff" : "#24152f") : p.theme === "dark" ? "#160d28" : "#ffffff" });
+      if (sel) layer.bringToFront();
+    }
+  }, [p.colours, p.selectedId, p.theme]);
+
+  // cursor while picking
+  useEffect(() => { el.current?.classList.toggle("picking", p.picking); }, [p.picking]);
+
+  // routes and pins
+  useEffect(() => {
+    const g = overlay.current; if (!g) return;
+    g.clearLayers();
+    const sorted = [...p.routes].sort((a, b) => Number(a.best) - Number(b.best)); // best on top
+    for (const r of sorted) {
+      const ll = r.coords.map(([lon, lat]) => [lat, lon] as [number, number]);
+      if (r.best) {
+        L.polyline(ll, { color: "#ffffff", weight: 9, opacity: 0.9, interactive: false }).addTo(g);
+        L.polyline(ll, { color: "#ed4f83", weight: 6, opacity: 1, interactive: false }).addTo(g);
+      } else {
+        L.polyline(ll, { color: p.theme === "dark" ? "#f6bd76" : "#8a5a00", weight: 5, opacity: 0.95, dashArray: "2 10", interactive: false }).addTo(g);
+      }
+    }
+    if (p.start) L.marker([p.start.lat, p.start.lng], { icon: pin("start", "A"), interactive: false }).addTo(g);
+    if (p.end) L.marker([p.end.lat, p.end.lng], { icon: pin("end", "B"), interactive: false }).addTo(g);
+    if (p.me) L.circleMarker([p.me.lat, p.me.lng], { radius: 8, color: "#fff", weight: 2, fillColor: "#4aa3ff", fillOpacity: 1, interactive: false }).addTo(g);
+  }, [p.routes, p.start, p.end, p.me, p.theme]);
+
+  // fit to a requested area
+  useEffect(() => {
+    if (!p.fit || !map.current || !p.fit.bounds.length) return;
+    map.current.fitBounds(L.latLngBounds(p.fit.bounds), { padding: [30, 30], maxZoom: 17 });
+  }, [p.fit]);
+
+  return <div ref={el} className="leaflet-host" role="application" aria-label="Map of Yangon wards coloured by reported risk" />;
+}

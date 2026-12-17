@@ -44,3 +44,5 @@ Stack: Next.js (App Router) + Supabase, hosted on Vercel.
 
 - © OpenStreetMap contributors (ODbL), via Overpass API
 - YBS-Data by thantthet (CC BY-SA 4.0)
+- OpenStreetMap tiles (tile.openstreetmap.org) and FOSSGIS OSRM walking routes (routing.openstreetmap.de)
+- Leaflet 1.9.4 (BSD-2-Clause)

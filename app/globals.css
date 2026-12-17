@@ -159,3 +159,35 @@ html:has(.app.light) body{background:#fff6fa}
 .route-text .tag{margin-left:6px}
 .route-score{text-align:center}.route-score b{display:block;font-size:1.3rem}.route-score small{font-size:.62rem;color:var(--muted)}
 .route-score.safe b{color:var(--good)}.route-score.caution b{color:var(--warm)}.route-score.unsafe b{color:var(--coral)}
+
+/* street map */
+.leaflet-host{width:100%;height:min(70vh,640px);border-radius:12px;overflow:hidden;background:var(--surface2);z-index:0}
+.leaflet-host.loading{display:grid;place-items:center;color:var(--muted)}
+.leaflet-host.picking,.leaflet-host.picking .leaflet-interactive{cursor:crosshair!important}
+.leaflet-container{font:inherit}
+.leaflet-bar a{background:var(--surface);color:var(--white);border-color:var(--line)}
+.leaflet-control-attribution{font-size:10px}
+.zone-tip{font:inherit;font-size:.78rem}
+.map-pin{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;border:3px solid #fff;box-shadow:0 3px 10px #0006}
+.map-pin.start,.od-pin.start{background:#4aa3ff}.map-pin.end,.od-pin.end{background:var(--pink)}
+.hint.strong{color:var(--soft);font-weight:700}
+
+/* search result route buttons */
+.results li{display:flex;align-items:center;gap:6px}
+.results .result-main{flex:1;min-width:0}
+.result-route{display:flex;gap:4px;padding-right:6px}
+.mini{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--surface2);font-weight:700;font-size:.8rem}
+.mini:first-child{color:#4aa3ff}.mini:last-child{color:var(--pink)}
+
+/* route planner */
+.trip h2{font-size:1.05rem}
+.od{display:flex;flex-direction:column;gap:8px}
+.od-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface2)}
+.od-row.active{border-color:var(--soft)}
+.od-pin{width:28px;height:28px;flex:0 0 28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:.8rem}
+.od-text{flex:1;min-width:0}.od-text small{display:block;color:var(--muted);font-size:.7rem}.od-text b{display:block;font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.icon-only{padding:7px 9px}
+.trip-actions{display:flex;gap:8px}.trip-actions .primary{flex:1}
+.error{margin:0;color:var(--coral);font-size:.85rem}
+.route-list li.alt .route-swatch{border-top:4px dotted var(--warm)}
+.dark-tiles .osm-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}

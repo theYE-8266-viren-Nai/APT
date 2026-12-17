@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import zonesData from "@/data/zones.json";
 import sampleData from "@/data/sample-reports.json";
 import townshipData from "@/data/townships.json";
 import stopData from "@/data/stops.json";
-import routeData from "@/data/route-demo.json";
 import { createClient } from "@/lib/supabase/client";
-import { findContaining, makeProjection, type Polygon } from "@/lib/geo";
+import { type Polygon } from "@/lib/geo";
+import { findRoutes, makeZoneLookup, scoreRoute, type LatLng } from "@/lib/routing";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
+
+const LeafletMap = dynamic(() => import("@/components/LeafletMap"), { ssr: false, loading: () => <div className="leaflet-host loading">Loading map…</div> });
 
 // ---------- data
 type Zone = {
@@ -31,6 +34,8 @@ type Township = { id: string; name: string; name_mm: string | null; polygon: Pol
 type Stop = { id: string; name: string; name_mm: string; road: string; lat: number; lng: number; zone_id: string };
 type StoredReport = Report & { time_of_day: string };
 type Lang = "en" | "my";
+type Place = LatLng & { label: string };
+type RouteOption = { id: string; coords: number[][]; distance: number; minutes: number; score: number; weakest: Zone | null; weakestScore: number };
 
 const zones = zonesData.zones as Zone[];
 const zoneById = new Map(zones.map((z) => [z.id, z]));
@@ -39,27 +44,26 @@ const demoZones = zones.filter((z) => z.is_demo);
 const townships = townshipData.townships as Township[];
 const stops = stopData.stops as Stop[];
 const seedReports = sampleData.reports as StoredReport[];
-
-const geo = makeProjection(townships.map((t) => t.polygon));
-const townshipPaths = townships.map((t) => ({ ...t, d: geo.path(t.polygon) }));
-const zonePaths = realZones.map((z) => ({ z, d: geo.path(z.polygon) }));
-type Route = { id: string; label: string; label_mm: string; coords: number[][]; length_m: number; zones: { zone_id: string; metres: number }[] };
-const trip = routeData as { start: { label: string; label_mm: string; coord: number[] }; end: { label: string; label_mm: string | null; coord: number[] }; routes: Route[] };
-const routeLine = (c: number[][]) => c.map((p) => geo.project(p).map((v) => v.toFixed(1)).join(",")).join(" ");
-const tripView = geo.viewFor([trip.routes.map((r) => r.coords)], 0.15);
+const zoneAt = makeZoneLookup(realZones);
+const centroid = (z: Zone) => { const r = z.polygon[0]; return [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length]; };
+const mapZones = realZones.map((z) => ({ id: z.id, polygon: z.polygon, label: z.name + (z.level === "ward" ? " · " + z.township : "") }));
+const DEMO_TRIP: [Place, Place] = [
+  { lat: 16.82795, lng: 96.13044, label: "Hledan bus stop" },
+  { lat: 16.8545, lng: 96.1195, label: "No (4) Ward, Hlaing" },
+];
 
 // ---------- words
 const T = {
   en: {
-    tagline: "Check an area before you go. Report what happened, anonymously.",
+    tagline: "Check an area before you go. Compare routes. Report what happened, anonymously.",
     search: "Search a ward, township or bus stop",
     locate: "My location", locating: "Finding you…", locateFail: "Couldn’t get your location.", outside: "You seem to be outside the mapped area.",
-    allYangon: "All Yangon", tapTownship: "Tap a township to zoom in", tapWard: "Tap a ward for details",
     lower: "Lower reported risk", care: "Use care", higher: "Higher reported risk", nodata: "Not enough data",
-    pick: "Pick an area", pickBody: "Search, tap the map, or use your location to see an area’s score and the reasons behind it.",
+    pick: "Pick an area", pickBody: "Search, tap a ward on the map, or use your location to see its score and the reasons behind it.",
     why: "Why this score", help: "Help nearby", report: "Report an incident here", shareTrip: "Share my trip",
     simulated: "simulated", demo: "Demo", tryDemo: "Try the demo zones (synthetic data)", demoSub: "Demo zone, synthetic data",
-    conditionsOnly: (n: number) => `Based on conditions only (${n === 1 ? "1 report" : n + " reports"} so far). Reports count once there are 3.`, withReports: "Conditions minus recent reports.",
+    conditionsOnly: (n: number) => `Based on conditions only (${n === 1 ? "1 report" : n + " reports"} so far). Reports count once there are 3.`,
+    withReports: "Conditions minus recent reports.",
     reportsWord: (n: number) => (n === 1 ? "1 report" : `${n} reports`),
     wholeTownship: "Whole township: ward boundaries aren’t mapped here.",
     riskAlert: "Recent reports here. Take extra care and share your trip with someone you trust.",
@@ -67,28 +71,31 @@ const T = {
     live: "Live", connecting: "Connecting…", offline: "Offline: new reports stay on this phone",
     how: "How scores work",
     howBody: "Each area starts with an estimate from map data: how much of it is main road (a stand-in for lighting, since street lights aren’t mapped), how busy it is, and how close bus stops are. Once 3 people report incidents there, recent reports lower the score. Scores show reported risk, not whether a place is safe.",
-    sos: "SOS", map: "Map", alertsTab: "Reports", reportTab: "Report",
+    sos: "SOS", map: "Map", alertsTab: "Reports", reportTab: "Report", routeTab: "Route",
     formTitle: "Report an incident", formZone: "Where", formWhat: "What happened?", formWhen: "When", formSubmit: "Submit anonymously", formDone: "Report added ✓",
     formNote: "No name or exact location is stored. Please don’t include anyone’s name.", formPhoto: "Add photo (simulated, never public)",
     times: { morning: "Morning", afternoon: "Afternoon", evening: "Evening", night: "Night" },
     close: "Close", stop: "Bus stop", ward: "Ward", township: "Township",
-    help_: { police: "police", hospital: "hospital", clinic: "clinic", pharmacy: "pharmac" } as Record<string, string>,
+    help_: { police: "police", hospital: "hospital", clinic: "clinic", pharmacy: "pharmacy" } as Record<string, string>,
     sosTitle: "You’re not alone.", sosNote: "SOS is simulated in this prototype. It does not contact anyone or call emergency services.",
     sosCall: "Call emergency services", sosShare: "Share live location with a trusted contact",
-    route: "Compare routes (demo trip)", routeSub: "Walking from Hledan bus stop to a ward in Hlaing. One fixed trip for the demo.",
-    showRoute: "Show on map", hideRoute: "Hide routes", min: "min walk", routeScore: "Route score", weakest: "Lowest-scoring area on the way",
-    suggested: "Suggested", routeNote: "Route scores average the areas you walk through, weighted by distance. They use estimates and reports, and are not a guarantee of safety.",
+    route: "Compare walking routes", from: "From", to: "To", tapMap: "Tap the map", tapping: "Now tap the map…", useMe: "Use my location",
+    setFrom: "Set as start", setTo: "Set as destination", findRoutes: "Find routes", finding: "Finding routes…", clear: "Clear",
+    demoTrip: "Demo trip: Hledan → Hlaing", min: "min walk", routeScore: "score", weakest: "Lowest-scoring area on the way", suggested: "Suggested",
+    shortest: "Shortest", lowerRisk: "Lower reported risk", sameRoute: "The shortest route is also the lowest-risk option found.",
+    routeFail: "Couldn’t get routes right now. Check the connection and try again.",
+    routeNote: "Walking routes come from routing.openstreetmap.de, which receives the two points (not stored by Sate Cha). Route scores average the areas you pass, weighted by distance. They are estimates, not a guarantee of safety.",
   },
   my: {
-    tagline: "မသွားမီ နေရာကို စစ်ကြည့်ပါ။ ဖြစ်ခဲ့သည်ကို အမည်မဖော်ဘဲ အစီရင်ခံပါ။",
+    tagline: "မသွားမီ နေရာကို စစ်ကြည့်ပါ။ လမ်းကြောင်းများ နှိုင်းယှဉ်ပါ။ ဖြစ်ခဲ့သည်ကို အမည်မဖော်ဘဲ အစီရင်ခံပါ။",
     search: "ရပ်ကွက်၊ မြို့နယ် သို့မဟုတ် ဘတ်စ်ကားမှတ်တိုင် ရှာရန်",
     locate: "ကျွန်ုပ်၏တည်နေရာ", locating: "ရှာနေသည်…", locateFail: "တည်နေရာ မရရှိပါ။", outside: "မြေပုံဧရိယာ အပြင်ဘက်တွင် ရှိနေပုံရသည်။",
-    allYangon: "ရန်ကုန်တစ်မြို့လုံး", tapTownship: "မြို့နယ်ကို နှိပ်၍ ချဲ့ကြည့်ပါ", tapWard: "ရပ်ကွက်ကို နှိပ်၍ အသေးစိတ်ကြည့်ပါ",
     lower: "အန္တရာယ် နည်းသည်ဟု အစီရင်ခံ", care: "သတိထားပါ", higher: "အန္တရာယ် များသည်ဟု အစီရင်ခံ", nodata: "အချက်အလက် မလုံလောက်",
-    pick: "နေရာတစ်ခုကို ရွေးပါ", pickBody: "ရှာပါ၊ မြေပုံကို နှိပ်ပါ၊ သို့မဟုတ် သင့်တည်နေရာကို သုံးပါ။",
+    pick: "နေရာတစ်ခုကို ရွေးပါ", pickBody: "ရှာပါ၊ မြေပုံပေါ်ရှိ ရပ်ကွက်ကို နှိပ်ပါ၊ သို့မဟုတ် သင့်တည်နေရာကို သုံးပါ။",
     why: "ဤအမှတ်ရရှိရသည့် အကြောင်း", help: "အနီးရှိ အကူအညီ", report: "ဤနေရာတွင် ဖြစ်ရပ်ကို အစီရင်ခံမည်", shareTrip: "ခရီးစဉ်ကို မျှဝေမည်",
     simulated: "စမ်းသပ်", demo: "နမူနာ", tryDemo: "နမူနာဇုန်များ (စမ်းသပ်ဒေတာ)", demoSub: "နမူနာဇုန်၊ စမ်းသပ်ဒေတာ",
-    conditionsOnly: (n: number) => `အခြေအနေများပေါ်တွင်သာ အခြေခံသည် (အစီရင်ခံချက် ${n} ခု)။ ၃ ခုရှိမှ ထည့်တွက်သည်။`, withReports: "အခြေအနေမှ လတ်တလော အစီရင်ခံချက်များကို နုတ်ထားသည်။",
+    conditionsOnly: (n: number) => `အခြေအနေများပေါ်တွင်သာ အခြေခံသည် (အစီရင်ခံချက် ${n} ခု)။ ၃ ခုရှိမှ ထည့်တွက်သည်။`,
+    withReports: "အခြေအနေမှ လတ်တလော အစီရင်ခံချက်များကို နုတ်ထားသည်။",
     reportsWord: (n: number) => `အစီရင်ခံချက် ${n} ခု`,
     wholeTownship: "မြို့နယ်တစ်ခုလုံး - ဤနေရာတွင် ရပ်ကွက်နယ်နိမိတ် မရှိသေးပါ။",
     riskAlert: "မကြာသေးမီက အစီရင်ခံချက်များ ရှိသည်။ သတိထားပြီး ယုံကြည်ရသူကို ခရီးစဉ် မျှဝေပါ။",
@@ -96,17 +103,20 @@ const T = {
     live: "တိုက်ရိုက်", connecting: "ချိတ်ဆက်နေသည်…", offline: "အော့ဖ်လိုင်း - ဤဖုန်းတွင်သာ သိမ်းသည်",
     how: "အမှတ်တွက်ပုံ",
     howBody: "နေရာတိုင်းကို မြေပုံဒေတာမှ ခန့်မှန်းထားသည် - လမ်းမကြီး အချိုး (လမ်းမီး ဒေတာမရှိ၍)၊ လူစည်ကားမှု နှင့် ဘတ်စ်ကားမှတ်တိုင် အကွာအဝေး။ လူ ၃ ဦး အစီရင်ခံပြီးနောက် လတ်တလော အစီရင်ခံချက်များက အမှတ်ကို လျှော့ချသည်။ အမှတ်သည် အစီရင်ခံထားသော အန္တရာယ်ကိုသာ ပြသည်၊ လုံခြုံကြောင်း အာမမခံပါ။",
-    sos: "SOS", map: "မြေပုံ", alertsTab: "အစီရင်ခံချက်", reportTab: "အစီရင်ခံ",
+    sos: "SOS", map: "မြေပုံ", alertsTab: "အစီရင်ခံချက်", reportTab: "အစီရင်ခံ", routeTab: "လမ်းကြောင်း",
     formTitle: "ဖြစ်ရပ်ကို အစီရင်ခံပါ", formZone: "နေရာ", formWhat: "ဘာဖြစ်ခဲ့သလဲ?", formWhen: "အချိန်", formSubmit: "အမည်မဖော်ဘဲ ပို့မည်", formDone: "ပို့ပြီးပါပြီ ✓",
     formNote: "အမည် သို့မဟုတ် တိကျသောနေရာကို မသိမ်းပါ။ မည်သူ၏အမည်ကိုမျှ မထည့်ပါနှင့်။", formPhoto: "ဓာတ်ပုံ (စမ်းသပ်၊ အများမမြင်ရ)",
     times: { morning: "မနက်", afternoon: "နေ့လယ်", evening: "ညနေ", night: "ည" },
     close: "ပိတ်မည်", stop: "မှတ်တိုင်", ward: "ရပ်ကွက်", township: "မြို့နယ်",
-    help_: { police: "ရဲ", hospital: "ဆေးရုံ", clinic: "ဆေးခန်း", pharmacy: "ဆေးဆိုင်" },
+    help_: { police: "ရဲ", hospital: "ဆေးရုံ", clinic: "ဆေးခန်း", pharmacy: "ဆေးဆိုင်" } as Record<string, string>,
     sosTitle: "သင်တစ်ယောက်တည်း မဟုတ်ပါ။", sosNote: "ဤစမ်းသပ်ဗားရှင်းတွင် SOS သည် စမ်းသပ်ချက်သာ ဖြစ်သည်။ မည်သူ့ကိုမျှ ဆက်သွယ်မည် မဟုတ်ပါ။",
     sosCall: "အရေးပေါ်ဌာနကို ခေါ်မည်", sosShare: "ယုံကြည်ရသူနှင့် တည်နေရာ မျှဝေမည်",
-    route: "လမ်းကြောင်းများ နှိုင်းယှဉ်ရန် (နမူနာခရီး)", routeSub: "လှည်းတန်းမှတ်တိုင်မှ လှိုင်မြို့နယ်ရှိ ရပ်ကွက်တစ်ခုသို့ လမ်းလျှောက်ခြင်း။ နမူနာအတွက် ခရီးတစ်ခုသာ။",
-    showRoute: "မြေပုံတွင် ပြမည်", hideRoute: "လမ်းကြောင်း ဖျောက်မည်", min: "မိနစ် လမ်းလျှောက်", routeScore: "လမ်းကြောင်း အမှတ်", weakest: "လမ်းတစ်လျှောက် အမှတ်အနိမ့်ဆုံးနေရာ",
-    suggested: "အကြံပြု", routeNote: "လမ်းကြောင်းအမှတ်သည် ဖြတ်သွားသော နေရာများ၏ ပျမ်းမျှ ဖြစ်သည်။ ခန့်မှန်းချက်နှင့် အစီရင်ခံချက်များကို အသုံးပြုပြီး လုံခြုံမှုကို အာမမခံပါ။",
+    route: "လမ်းလျှောက်လမ်းကြောင်း နှိုင်းယှဉ်ရန်", from: "မှ", to: "သို့", tapMap: "မြေပုံကို နှိပ်ပါ", tapping: "မြေပုံကို ယခု နှိပ်ပါ…", useMe: "ကျွန်ုပ်၏တည်နေရာ",
+    setFrom: "စမှတ်အဖြစ် သတ်မှတ်", setTo: "ဆုံးမှတ်အဖြစ် သတ်မှတ်", findRoutes: "လမ်းကြောင်း ရှာမည်", finding: "ရှာနေသည်…", clear: "ရှင်းမည်",
+    demoTrip: "နမူနာခရီး - လှည်းတန်း → လှိုင်", min: "မိနစ်", routeScore: "အမှတ်", weakest: "လမ်းတစ်လျှောက် အမှတ်အနိမ့်ဆုံးနေရာ", suggested: "အကြံပြု",
+    shortest: "အတိုဆုံး", lowerRisk: "အန္တရာယ် နည်းသည်ဟု အစီရင်ခံ", sameRoute: "အတိုဆုံးလမ်းကြောင်းသည် အန္တရာယ်အနည်းဆုံး လမ်းကြောင်းလည်း ဖြစ်သည်။",
+    routeFail: "လမ်းကြောင်း မရရှိပါ။ အင်တာနက်ကို စစ်ပြီး ထပ်ကြိုးစားပါ။",
+    routeNote: "လမ်းကြောင်းများကို routing.openstreetmap.de မှ ရယူသည် (Sate Cha က မသိမ်းပါ)။ အမှတ်သည် ခန့်မှန်းချက်သာ ဖြစ်ပြီး လုံခြုံမှုကို အာမမခံပါ။",
   },
 };
 
@@ -117,8 +127,8 @@ const categoryWords: Record<Category, Record<Lang, string>> = {
 };
 const scoreColour = (v: number): Colour => (v >= 70 ? "green" : v >= 40 ? "yellow" : "red");
 const colourClass: Record<Colour, string> = { green: "safe", yellow: "caution", red: "unsafe", grey: "nodata" };
+const colourHex: Record<Colour, string> = { green: "#57c79f", yellow: "#f6bd76", red: "#f15d6d", grey: "#6d6478" };
 
-// Plain-language reasons behind a zone's base score.
 function reasons(z: Zone, lang: Lang): string[] {
   const l = z.lighting.value, my = lang === "my";
   const light = l >= 55
@@ -151,12 +161,12 @@ function Icon({ name }: { name: string }) {
     image: "M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Zm3 12 3-3 2 2 2-2 3 3M15.5 8.5h.01",
     search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4",
     locate: "M12 2v3M12 19v3M2 12h3M19 12h3M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
-    back: "M15 6l-6 6 6 6",
+    route: "M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6 15V9a4 4 0 0 1 4-4h6M18 9v6a4 4 0 0 1-4 4H8",
   };
   return <svg aria-hidden="true" viewBox="0 0 24 24"><path d={paths[name]} /></svg>;
 }
 
-type Result = { key: string; label: string; sub: string; kind: "township" | "ward" | "stop"; zone: Zone };
+type Result = { key: string; label: string; sub: string; kind: "township" | "ward" | "stop"; zone: Zone; point: LatLng };
 
 // ---------- page
 export default function Home() {
@@ -173,25 +183,30 @@ export default function Home() {
   const [deviceId, setDeviceId] = useState("device-pending");
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [focus, setFocus] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [locMsg, setLocMsg] = useState<string | null>(null);
-  const [myPoint, setMyPoint] = useState<[number, number] | null>(null);
+  const [me, setMe] = useState<LatLng | null>(null);
+  const [fit, setFit] = useState<{ key: number; bounds: [number, number][] } | null>(null);
   const [composer, setComposer] = useState(false);
   const [sos, setSos] = useState(false);
   const [form, setForm] = useState<{ zone: string; category: Category | null; time: string }>({ zone: "demo-a", category: null, time: "evening" });
   const [shared, setShared] = useState(false);
-  const [showTrip, setShowTrip] = useState(false);
-  const detailRef = useRef<HTMLElement>(null);
 
-  // anonymous but distinct: a random ID kept only on this device
+  // route planner
+  const [from, setFrom] = useState<Place | null>(null);
+  const [to, setTo] = useState<Place | null>(null);
+  const [picking, setPicking] = useState<"from" | "to" | null>(null);
+  const [rawRoutes, setRawRoutes] = useState<{ coords: number[][]; distance: number }[]>([]);
+  const [routeState, setRouteState] = useState<"idle" | "loading" | "error">("idle");
+  const detailRef = useRef<HTMLElement>(null);
+  const routeRef = useRef<HTMLElement>(null);
+
   useEffect(() => {
     let id = window.localStorage.getItem("satecha-device");
     if (!id) { id = "dev-" + Math.random().toString(36).slice(2, 10); window.localStorage.setItem("satecha-device", id); }
     setDeviceId(id);
   }, []);
 
-  // shared reports: public view without device ids, refreshed every 10 s
   async function loadRemote() {
     try {
       const { data, error } = await createClient().from("reports_public").select("id, zone_id, category, time_of_day, created_at, verified").order("created_at", { ascending: false }).limit(1000);
@@ -208,35 +223,21 @@ export default function Home() {
     for (const z of zones) out[z.id] = scoreZone(z, reports, now);
     return out;
   }, [reports, now]);
+  const colours = useMemo(() => Object.fromEntries(realZones.map((z) => [z.id, colourHex[scores[z.id].colour]])), [scores]);
 
   const selected = selectedId ? zoneById.get(selectedId) ?? null : null;
   const s = selected ? scores[selected.id] : null;
-  const focusTownship = townships.find((x) => x.id === focus) ?? null;
-  const viewBox = showTrip ? tripView : focusTownship ? geo.viewFor([focusTownship.polygon]) : geo.fullView;
-  // live route scores: distance-weighted average of current zone scores, so new reports change them
-  const routeStats = trip.routes.map((r) => {
-    let sum = 0, len = 0, weakest: Zone | null = null, weakestScore = Infinity;
-    for (const { zone_id, metres } of r.zones) {
-      const sc = scores[zone_id]?.score; if (sc == null) continue;
-      sum += sc * metres; len += metres;
-      if (sc < weakestScore) { weakestScore = sc; weakest = zoneById.get(zone_id) ?? null; }
-    }
-    return { route: r, score: len ? sum / len : 0, minutes: Math.round(r.length_m / 80), weakest, weakestScore };
-  });
-  const bestRoute = routeStats.reduce((a, b) => (b.score > a.score ? b : a));
   const zName = (z: Zone) => (my && z.name_mm ? z.name_mm : z.name);
   const tName = (z: Zone) => (my && z.township_mm ? z.township_mm : z.township ?? "");
   const status = (c: Colour) => (c === "green" ? t.lower : c === "yellow" ? t.care : c === "red" ? t.higher : t.nodata);
+  const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 
-  function select(z: Zone, scroll = true) {
+  function fitZone(z: Zone) { if (z.polygon.length) setFit({ key: Date.now(), bounds: z.polygon.flat().map(([lon, lat]) => [lat, lon]) }); }
+  function select(z: Zone, opts: { fit?: boolean; scroll?: boolean } = {}) {
     setSelectedId(z.id);
-    setFocus(z.township_id ?? null);
     setQuery("");
-    if (scroll && window.matchMedia("(max-width: 900px)").matches) window.setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
-  }
-  function tapZone(z: Zone) {
-    if (!focus && !showTrip && z.level === "ward") { setFocus(z.township_id ?? null); return; } // first tap zooms into the township
-    select(z);
+    if (opts.fit) fitZone(z);
+    if (opts.scroll && narrow()) window.setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   }
 
   // search over townships, wards and bus stops, in English or Burmese
@@ -244,46 +245,93 @@ export default function Home() {
     const q = query.trim().toLowerCase();
     if (q.length < 2) return [];
     const hit = (v?: string | null) => !!v && v.toLowerCase().includes(q);
+    const pt = (z: Zone): LatLng => { const c = centroid(z); return { lng: c[0], lat: c[1] }; };
     const out: Result[] = [];
     for (const tw of townships) if (hit(tw.name) || hit(tw.name_mm)) {
       const z = realZones.find((x) => x.township_id === tw.id && x.level === "township") ?? realZones.find((x) => x.township_id === tw.id);
-      if (z) out.push({ key: "t" + tw.id, label: my && tw.name_mm ? tw.name_mm : tw.name, sub: T[lang].township, kind: "township", zone: z });
+      if (z) out.push({ key: "t" + tw.id, label: my && tw.name_mm ? tw.name_mm : tw.name, sub: T[lang].township, kind: "township", zone: z, point: pt(z) });
     }
-    for (const z of realZones) if (z.level === "ward" && (hit(z.name) || hit(z.name_mm))) out.push({ key: "w" + z.id, label: my && z.name_mm ? z.name_mm : z.name, sub: `${T[lang].ward} · ${my && z.township_mm ? z.township_mm : z.township}`, kind: "ward", zone: z });
+    for (const z of realZones) if (z.level === "ward" && (hit(z.name) || hit(z.name_mm))) out.push({ key: "w" + z.id, label: my && z.name_mm ? z.name_mm : z.name, sub: `${T[lang].ward} · ${my && z.township_mm ? z.township_mm : z.township}`, kind: "ward", zone: z, point: pt(z) });
     const seen = new Set<string>();
     for (const st of stops) if ((hit(st.name) || hit(st.name_mm)) && !seen.has(st.name + st.zone_id)) {
       const z = zoneById.get(st.zone_id); if (!z) continue;
       seen.add(st.name + st.zone_id);
-      out.push({ key: "s" + st.id, label: my ? st.name_mm : st.name, sub: `${T[lang].stop} · ${my && z.name_mm ? z.name_mm : z.name}, ${my && z.township_mm ? z.township_mm : z.township}`, kind: "stop", zone: z });
+      out.push({ key: "s" + st.id, label: my ? st.name_mm : st.name, sub: `${T[lang].stop} · ${my && z.name_mm ? z.name_mm : z.name}, ${my && z.township_mm ? z.township_mm : z.township}`, kind: "stop", zone: z, point: { lat: st.lat, lng: st.lng } });
     }
     return out.slice(0, 8);
   }, [query, lang, my]);
 
   function pickResult(r: Result) {
-    if (r.kind === "township" && r.zone.level === "ward") { setFocus(r.zone.township_id ?? null); setSelectedId(null); setQuery(""); return; }
-    select(r.zone);
+    if (r.kind === "township") {
+      const tw = townships.find((x) => x.id === r.zone.township_id);
+      if (tw) setFit({ key: Date.now(), bounds: tw.polygon.flat().map(([lon, lat]) => [lat, lon]) });
+      if (r.zone.level === "township") setSelectedId(r.zone.id); else setSelectedId(null);
+      setQuery(""); return;
+    }
+    select(r.zone, { fit: true, scroll: true });
+  }
+  function resultToRoute(r: Result, which: "from" | "to") {
+    const place = { ...r.point, label: r.label };
+    if (which === "from") setFrom(place); else setTo(place);
+    setQuery("");
+    setRawRoutes([]);
   }
 
-  function locate() {
+  function locate(then?: (p: LatLng) => void) {
     if (!navigator.geolocation) { setLocMsg(t.locateFail); return; }
     setLocMsg(t.locating);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const { longitude: lon, latitude: lat } = pos.coords;
-        const z = findContaining(realZones, lon, lat);
-        if (!z) { setLocMsg(t.outside); setMyPoint(null); return; }
-        setMyPoint([lon, lat]); setLocMsg(null); select(z);
+        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        const z = zoneAt(p.lng, p.lat);
+        if (!z) { setLocMsg(t.outside); return; }
+        setMe(p); setLocMsg(null);
+        if (then) then(p); else select(z, { fit: true, scroll: true });
       },
       () => setLocMsg(t.locateFail),
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
   }
 
-  // privacy rule: details only for zones with 3+ reports
-  const visibleReports = reports
-    .filter((r) => scores[r.zone_id]?.reportCount >= 3)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, 6);
+  function onMapClick(p: LatLng) {
+    if (!picking) return;
+    const z = zoneAt(p.lng, p.lat);
+    const label = z ? `${z.name}${z.level === "ward" ? ", " + z.township : ""}` : `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`;
+    if (picking === "from") setFrom({ ...p, label }); else setTo({ ...p, label });
+    setRawRoutes([]);
+    setPicking(picking === "from" && !to ? "to" : null);
+  }
+  function onZoneClick(id: string) {
+    const z = zoneById.get(id); if (z) select(z, { scroll: true });
+  }
+
+  async function runRoutes(a = from, b = to) {
+    if (!a || !b) return;
+    setRouteState("loading"); setPicking(null);
+    try {
+      const good = realZones.filter((z) => z.level === "ward" && (scores[z.id].score ?? 0) >= 65).map((z) => ({ ...z, centroid: centroid(z) }));
+      const found = await findRoutes(a, b, good);
+      setRawRoutes(found);
+      setRouteState("idle");
+      const pts = found.flatMap((r) => r.coords).map(([lon, lat]) => [lat, lon] as [number, number]);
+      if (pts.length) setFit({ key: Date.now(), bounds: pts });
+    } catch { setRouteState("error"); setRawRoutes([]); }
+  }
+
+  // score routes live, so new reports change them
+  const routeOptions = useMemo<RouteOption[]>(() => {
+    const scored = rawRoutes.map((r, i) => {
+      const sc = scoreRoute(r.coords, zoneAt, (z) => scores[z.id]?.score ?? null);
+      return { id: "r" + i, coords: r.coords, distance: r.distance, minutes: Math.round(r.distance / 80), score: sc.score ?? 0, weakest: sc.weakest, weakestScore: sc.weakestScore };
+    });
+    if (!scored.length) return [];
+    const shortest = scored.reduce((a, b) => (b.distance < a.distance ? b : a));
+    const safest = scored.reduce((a, b) => (b.score > a.score ? b : a));
+    return safest === shortest || safest.score - shortest.score < 2 ? [shortest] : [safest, shortest];
+  }, [rawRoutes, scores]);
+  const mapRoutes = routeOptions.map((r, i) => ({ id: r.id, coords: r.coords, best: i === 0 }));
+
+  const visibleReports = reports.filter((r) => scores[r.zone_id]?.reportCount >= 3).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
 
   function openComposer(zoneId?: string) {
     setForm((f) => ({ ...f, zone: zoneId ?? selected?.id ?? f.zone, category: null }));
@@ -296,7 +344,7 @@ export default function Home() {
     if (db === "live") { const { error } = await createClient().from("reports").insert(row); if (!error) { saved = true; await loadRemote(); } }
     if (!saved) setLocalReports((c) => [{ ...row, id: "local-" + Date.now(), created_at: new Date().toISOString() }, ...c]);
     setNow(new Date());
-    const z = zoneById.get(form.zone); if (z) select(z, false);
+    const z = zoneById.get(form.zone); if (z) select(z);
     setShared(true);
     window.setTimeout(() => { setComposer(false); setShared(false); }, 900);
   }
@@ -309,9 +357,9 @@ export default function Home() {
     return [...g.entries()];
   }, []);
 
-  const myXY = myPoint ? geo.project(myPoint) : null;
   const help = selected?.help_nearby;
   const helpItems = help ? (Object.keys(help) as (keyof typeof help)[]).filter((k) => help[k] > 0) : [];
+  const helpWord = (k: string, n: number) => (my ? t.help_[k] : k === "pharmacy" ? (n > 1 ? "pharmacies" : "pharmacy") : k === "police" ? "police" : t.help_[k] + (n > 1 ? "s" : ""));
 
   return (
     <main className={"app " + theme} lang={my ? "my" : "en"}>
@@ -332,10 +380,16 @@ export default function Home() {
         {results.length > 0 && (
           <ul className="results">
             {results.map((r) => (
-              <li key={r.key}><button type="button" onClick={() => pickResult(r)}>
-                <span className={"dot " + colourClass[scores[r.zone.id].colour]} />
-                <span><b>{r.label}</b><small>{r.sub}</small></span>
-              </button></li>
+              <li key={r.key}>
+                <button type="button" className="result-main" onClick={() => pickResult(r)}>
+                  <span className={"dot " + colourClass[scores[r.zone.id].colour]} />
+                  <span><b>{r.label}</b><small>{r.sub}</small></span>
+                </button>
+                <span className="result-route">
+                  <button type="button" className="mini" onClick={() => resultToRoute(r, "from")} aria-label={`${t.setFrom}: ${r.label}`}>A</button>
+                  <button type="button" className="mini" onClick={() => resultToRoute(r, "to")} aria-label={`${t.setTo}: ${r.label}`}>B</button>
+                </span>
+              </li>
             ))}
           </ul>
         )}
@@ -344,42 +398,60 @@ export default function Home() {
       <div className="layout">
         <section className="map-card" aria-label={t.map}>
           <div className="map-top">
-            {showTrip
-              ? <button className="chip" type="button" onClick={() => setShowTrip(false)}><Icon name="back" />{t.hideRoute}</button>
-              : focusTownship
-              ? <button className="chip" type="button" onClick={() => { setFocus(null); setSelectedId(null); }}><Icon name="back" />{t.allYangon}</button>
-              : <span className="hint">{t.tapTownship}</span>}
-            {!showTrip && focusTownship && <b className="map-title">{my && focusTownship.name_mm ? focusTownship.name_mm : focusTownship.name}</b>}
-            <button className="chip" type="button" onClick={locate}><Icon name="locate" />{t.locate}</button>
+            {picking ? <span className="hint strong">{t.tapping}</span> : <span className="hint">{my ? "ရပ်ကွက်ကို နှိပ်၍ အသေးစိတ်ကြည့်ပါ" : "Tap a ward for details"}</span>}
+            <button className="chip" type="button" onClick={() => locate()}><Icon name="locate" />{t.locate}</button>
           </div>
           {locMsg && <p className="loc-msg" role="status">{locMsg}</p>}
-          <svg className="map" viewBox={viewBox} role="group" aria-label="Yangon wards coloured by reported risk">
-            {townshipPaths.map((tw) => <path key={"bg" + tw.id} d={tw.d} className="tw-bg" />)}
-            {zonePaths.map(({ z, d }) => {
-              const off = !showTrip && !!focus && z.township_id !== focus;
-              return (
-                <path key={z.id} d={d}
-                  className={"zone " + colourClass[scores[z.id].colour] + (z.id === selectedId ? " selected" : "") + (off ? " dim" : "")}
-                  role="button" tabIndex={off ? -1 : 0}
-                  aria-label={`${z.name}, ${z.township}: ${status(scores[z.id].colour)}`}
-                  onClick={() => tapZone(z)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapZone(z); } }}>
-                  <title>{zName(z) + (z.level === "ward" ? " · " + tName(z) : "")}</title>
-                </path>
-              );
-            })}
-            {townshipPaths.map((tw) => <path key={"ln" + tw.id} d={tw.d} className={"tw-line" + (tw.id === focus ? " on" : "")} />)}
-            {showTrip && routeStats.map((rs) => <polyline key={rs.route.id} points={routeLine(rs.route.coords)} className={"route " + (rs === bestRoute ? "best" : "alt")} />)}
-            {showTrip && [trip.start.coord, trip.end.coord].map((c, i) => { const [x, y] = geo.project(c); return <circle key={i} cx={x} cy={y} r={2.2} className={i ? "trip-end" : "trip-start"} />; })}
-            {myXY && <circle cx={myXY[0]} cy={myXY[1]} r={focus ? 3 : 7} className="me" />}
-          </svg>
+          <LeafletMap zones={mapZones} townships={townships} colours={colours} selectedId={selectedId} theme={theme}
+            picking={!!picking} onMapClick={onMapClick} onZoneClick={onZoneClick}
+            routes={mapRoutes} start={from} end={to} me={me} fit={fit} />
           <div className="map-foot">
             <div className="legend"><span><i className="dot safe" />{t.lower}</span><span><i className="dot caution" />{t.care}</span><span><i className="dot unsafe" />{t.higher}</span></div>
-            {focus && <span className="hint">{t.tapWard}</span>}
           </div>
         </section>
 
         <aside className="side">
+          <section className="card trip" id="route" ref={routeRef}>
+            <h2>{t.route}</h2>
+            <div className="od">
+              {(["from", "to"] as const).map((w) => {
+                const place = w === "from" ? from : to;
+                return (
+                  <div key={w} className={"od-row" + (picking === w ? " active" : "")}>
+                    <span className={"od-pin " + (w === "from" ? "start" : "end")}>{w === "from" ? "A" : "B"}</span>
+                    <div className="od-text"><small>{w === "from" ? t.from : t.to}</small><b>{place ? place.label : "—"}</b></div>
+                    <button type="button" className="chip" onClick={() => { setPicking(picking === w ? null : w); if (narrow()) window.scrollTo({ top: 0, behavior: "smooth" }); }}><Icon name="pin" />{t.tapMap}</button>
+                    {w === "from" && <button type="button" className="chip icon-only" aria-label={t.useMe} onClick={() => locate((p) => { setFrom({ ...p, label: t.useMe }); setRawRoutes([]); })}><Icon name="locate" /></button>}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="muted small">{my ? "အပေါ်တွင် ရှာပြီး A သို့မဟုတ် B ကိုလည်း နှိပ်နိုင်သည်။" : "You can also search above and tap A or B on a result."}</p>
+            <div className="trip-actions">
+              <button className="primary" type="button" disabled={!from || !to || routeState === "loading"} onClick={() => runRoutes()}><Icon name="route" />{routeState === "loading" ? t.finding : t.findRoutes}</button>
+              {(from || to) && <button className="secondary" type="button" onClick={() => { setFrom(null); setTo(null); setRawRoutes([]); setPicking(null); }}>{t.clear}</button>}
+            </div>
+            {!from && !to && <button className="chip" type="button" onClick={() => { setFrom(DEMO_TRIP[0]); setTo(DEMO_TRIP[1]); runRoutes(DEMO_TRIP[0], DEMO_TRIP[1]); }}>{t.demoTrip}</button>}
+            {routeState === "error" && <p className="error" role="alert">{t.routeFail}</p>}
+            {routeOptions.length > 0 && (
+              <ul className="route-list">
+                {routeOptions.map((r, i) => (
+                  <li key={r.id} className={i === 0 ? "best" : "alt"}>
+                    <span className="route-swatch" />
+                    <div className="route-text">
+                      <b>{routeOptions.length === 1 ? t.shortest : i === 0 ? t.lowerRisk : t.shortest}{i === 0 && routeOptions.length > 1 && <span className="tag">{t.suggested}</span>}</b>
+                      <small>{(r.distance / 1000).toFixed(1)} km · {r.minutes} {t.min}</small>
+                      {r.weakest && <small>{t.weakest}: {zName(r.weakest)}{r.weakest.level === "ward" ? ", " + tName(r.weakest) : ""} ({Math.round(r.weakestScore)})</small>}
+                    </div>
+                    <div className={"route-score " + colourClass[scoreColour(r.score)]}><b>{Math.round(r.score)}</b><small>{t.routeScore}</small></div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {routeOptions.length === 1 && <p className="muted small">{t.sameRoute}</p>}
+            <p className="muted small">{t.routeNote}</p>
+          </section>
+
           <section className="card detail" ref={detailRef} aria-live="polite">
             {!selected || !s ? (
               <div className="detail-empty">
@@ -405,35 +477,13 @@ export default function Home() {
                   {reasons(selected, lang).map((r) => <li key={r}>{r}</li>)}
                   <li>{s.state === "reported" ? `${t.withReports} ${t.reportsWord(s.reportCount)} (−${s.penalty.toFixed(1)})` : t.conditionsOnly(s.reportCount)}</li>
                 </ul>
-                {helpItems.length > 0 && help && (
-                  <><h3>{t.help}</h3><p className="help">{helpItems.map((k) => <span key={k}>{help[k]} {t.help_[k]}{!my && k === "pharmacy" ? (help[k] > 1 ? "ies" : "y") : !my && help[k] > 1 && k !== "police" ? "s" : ""}</span>)}</p></>
-                )}
+                {helpItems.length > 0 && help && <><h3>{t.help}</h3><p className="help">{helpItems.map((k) => <span key={k}>{help[k]} {helpWord(k, help[k])}</span>)}</p></>}
                 <div className="actions">
                   <button className="primary" type="button" onClick={() => openComposer(selected.id)}><Icon name="plus" />{t.report}</button>
                   <button className="secondary" type="button" disabled><Icon name="pin" />{t.shareTrip} ({t.simulated})</button>
                 </div>
               </>
             )}
-          </section>
-
-          <section className="card trip" id="route">
-            <div className="feed-head"><h2>{t.route}</h2><span className="tag">{t.demo}</span></div>
-            <p className="muted small">{t.routeSub}</p>
-            <ul className="route-list">
-              {routeStats.map((rs) => (
-                <li key={rs.route.id} className={rs === bestRoute ? "best" : "alt"}>
-                  <span className="route-swatch" />
-                  <div className="route-text">
-                    <b>{my ? rs.route.label_mm : rs.route.label}{rs === bestRoute && <span className="tag">{t.suggested}</span>}</b>
-                    <small>{(rs.route.length_m / 1000).toFixed(1)} km · {rs.minutes} {t.min}</small>
-                    {rs.weakest && <small>{t.weakest}: {zName(rs.weakest)}, {tName(rs.weakest)} ({Math.round(rs.weakestScore)})</small>}
-                  </div>
-                  <div className={"route-score " + colourClass[scoreColour(rs.score)]}><b>{Math.round(rs.score)}</b><small>{t.routeScore}</small></div>
-                </li>
-              ))}
-            </ul>
-            <button className={showTrip ? "secondary wide" : "primary wide"} type="button" onClick={() => { setShowTrip(!showTrip); setFocus(null); if (!showTrip) window.scrollTo({ top: 0, behavior: "smooth" }); }}>{showTrip ? t.hideRoute : t.showRoute}</button>
-            <p className="muted small">{t.routeNote}</p>
           </section>
 
           <section className="card feed" id="reports">
@@ -443,7 +493,7 @@ export default function Home() {
               {visibleReports.map((r) => {
                 const z = zoneById.get(r.zone_id);
                 return (
-                  <li key={r.id}><button type="button" onClick={() => z && select(z)}>
+                  <li key={r.id}><button type="button" onClick={() => z && select(z, { fit: true, scroll: true })}>
                     <span className={"feed-icon " + (r.category === "verbal" ? "warm" : "hot")}><Icon name="bell" /></span>
                     <span className="feed-text"><b>{categoryWords[r.category][lang]}</b><small>{z ? zName(z) + (z.level === "ward" ? ", " + tName(z) : "") : ""} · {t.times[r.time_of_day as keyof typeof t.times] ?? r.time_of_day} · {timeAgo(r.created_at, now, lang)}</small></span>
                     {z?.is_demo && <span className="tag">{t.demo}</span>}
@@ -453,14 +503,15 @@ export default function Home() {
             </ul>
           </section>
 
-          <details className="card how"><summary>{t.how}</summary><p>{t.howBody}</p><p className="muted small">© OpenStreetMap contributors (ODbL) · YBS-Data by thantthet (CC BY-SA 4.0)</p></details>
+          <details className="card how"><summary>{t.how}</summary><p>{t.howBody}</p><p className="muted small">Map and tiles © OpenStreetMap contributors (ODbL) · Bus data: YBS-Data by thantthet (CC BY-SA 4.0) · Routes: FOSSGIS OSRM</p></details>
         </aside>
       </div>
 
       <nav className="bottom-nav" aria-label="Main">
         <a href="#top"><Icon name="pin" />{t.map}</a>
-        <a href="#reports"><Icon name="bell" />{t.alertsTab}</a>
+        <a href="#route"><Icon name="route" />{t.routeTab}</a>
         <button type="button" className="nav-report" onClick={() => openComposer()}><span><Icon name="plus" /></span>{t.reportTab}</button>
+        <a href="#reports"><Icon name="bell" />{t.alertsTab}</a>
         <button type="button" onClick={() => setSos(true)}><Icon name="shield" />{t.sos}</button>
       </nav>
 
