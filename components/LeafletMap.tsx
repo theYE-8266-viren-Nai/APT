@@ -25,6 +25,7 @@ type Props = {
   fit: { key: number; bounds: [number, number][] } | null; // [lat, lng] points to fit
   hotspots: { key: string; lat: number; lng: number; count: number; weight: number }[];
   hotspotLabel: (n: number) => string;
+  contributionLevels: Record<string, number>;
 };
 
 // Standard OpenStreetMap tiles (light use, with attribution). Dark mode inverts them with CSS.
@@ -34,6 +35,13 @@ const toLatLngs = (poly: number[][][]) => poly.map((ring) => ring.map(([lon, lat
 // Fill fades as you zoom in so street names stay readable; the ward outline keeps its colour.
 const fillAt = (zoom: number) => (zoom <= 12 ? 0.42 : zoom === 13 ? 0.3 : zoom === 14 ? 0.2 : zoom === 15 ? 0.12 : 0.06);
 const pin = (cls: string, text: string) => L.divIcon({ className: "", html: `<div class="map-pin ${cls}">${text}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+const wardCentre = (poly: number[][][]) => {
+  const ring = poly[0] ?? [];
+  if (!ring.length) return null;
+  const sum = ring.reduce((a, [lng, lat]) => ({ lng: a.lng + lng, lat: a.lat + lat }), { lng: 0, lat: 0 });
+  return { lat: sum.lat / ring.length, lng: sum.lng / ring.length };
+};
+const contributionIcon = (level: number) => L.divIcon({ className: "", html: `<div class="contribution-bars" aria-hidden="true"><i style="height:${Math.max(28, level * .55)}%"></i><i style="height:${Math.max(35, level * .82)}%"></i><i style="height:${Math.max(24, level * .64)}%"></i><i style="height:${Math.max(42, level)}%"></i></div>`, iconSize: [30, 30], iconAnchor: [15, 27] });
 
 export default function LeafletMap(p: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -42,6 +50,7 @@ export default function LeafletMap(p: Props) {
   const zoneLayers = useRef(new Map<string, L.Polygon>());
   const overlay = useRef<L.LayerGroup | null>(null);
   const hotLayer = useRef<L.LayerGroup | null>(null);
+  const contributionLayer = useRef<L.LayerGroup | null>(null);
   const townshipLayers = useRef<L.Polygon[]>([]);
   const zoneRenderer = useRef<L.Canvas | null>(null);
   const routeRenderer = useRef<L.Canvas | null>(null);
@@ -77,6 +86,7 @@ export default function LeafletMap(p: Props) {
     townshipLayers.current = cb.current.townships.map((t) => L.polygon(toLatLngs(t.polygon), { renderer, interactive: false, fill: false, weight: 2, color: "#ed4f83", opacity: 0.7 }).addTo(m));
     m.on("zoomend", () => restyle.current());
     hotLayer.current = L.layerGroup().addTo(m);
+    contributionLayer.current = L.layerGroup().addTo(m);
     overlay.current = L.layerGroup().addTo(m);
     m.on("click", (e: L.LeafletMouseEvent) => { if (cb.current.picking) cb.current.onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng }, m.getZoom()); });
     const pts = cb.current.townships.flatMap((t) => t.polygon.flat()).map(([lon, lat]) => [lat, lon] as [number, number]);
@@ -99,7 +109,7 @@ export default function LeafletMap(p: Props) {
         fillColor: c,
         fillOpacity: sel ? Math.max(fill, 0.12) : fill,
         // zoomed out: thin dark separators; zoomed in: outline in the zone's own colour
-        color: sel ? (theme === "dark" ? "#ffffff" : "#24152f") : close ? c : theme === "dark" ? "#160d28" : "#ffffff",
+        color: sel ? (theme === "dark" ? "#ed4f83" : "#24152f") : close ? c : theme === "dark" ? "#160d28" : "#ffffff",
         weight: sel ? 4 : close ? 2.5 : 0.6,
         opacity: sel ? 1 : close ? 0.85 : 0.6,
       });
@@ -148,6 +158,18 @@ export default function LeafletMap(p: Props) {
       L.circle([h.lat, h.lng], { renderer: zoneRenderer.current ?? undefined, radius: 70, stroke: false, fillColor: "#f15d6d", fillOpacity: 0.25 + 0.3 * strength, interactive: false }).addTo(g);
     }
   }, [p.hotspots, p.hotspotLabel]);
+
+  useEffect(() => {
+    const g = contributionLayer.current; if (!g) return;
+    g.clearLayers();
+    for (const [id, level] of Object.entries(p.contributionLevels)) {
+      const zone = p.zones.find((item) => item.id === id);
+      const point = zone ? wardCentre(zone.polygon) : null;
+      if (!zone || !point) continue;
+      L.marker([point.lat, point.lng], { icon: contributionIcon(level), interactive: false, opacity: .82 }).bindTooltip(`${zone.label}<br><small>Simulated contributions</small>`, { direction: "top", className: "zone-tip" }).addTo(g);
+    }
+  }, [p.contributionLevels, p.zones]);
+
 
   // fit to a requested area
   useEffect(() => {

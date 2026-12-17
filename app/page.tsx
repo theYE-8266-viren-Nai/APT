@@ -15,6 +15,7 @@ import SafetySheet, { EvidencePicker, type SafetyView } from "@/components/Safet
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
 import AssistantPanel from "@/components/AssistantPanel";
 import AccountSheet, { useAccount } from "@/components/AccountSheet";
+import CommunityPanel from "@/components/CommunityPanel";
 
 const LeafletMap = dynamic(() => import("@/components/LeafletMap"), { ssr: false, loading: () => <div className="leaflet-host loading">Loading map…</div> });
 
@@ -311,7 +312,10 @@ export default function Home() {
     return out;
   }, [reports, now]);
   const colours = useMemo(() => Object.fromEntries(realZones.map((z) => [z.id, colourHex[scores[z.id].colour]])), [scores]);
-
+  const contributionLevels = useMemo(() => Object.fromEntries(realZones.map((z) => {
+    const seed = [...z.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 31;
+    return [z.id, Math.max(22, Math.min(96, 30 + seed + scores[z.id].reportCount * 10))];
+  })), [scores]);
   const selected = selectedId ? zoneById.get(selectedId) ?? null : null;
   const s = selected ? scores[selected.id] : null;
   const zName = (z: Zone) => (my && z.name_mm ? z.name_mm : z.name);
@@ -532,7 +536,7 @@ export default function Home() {
       <div className="map-stage">
         <LeafletMap zones={mapZones} townships={townships} colours={colours} selectedId={selectedId} theme={theme}
           picking={!!picking} onMapClick={onMapClick} onZoneClick={onZoneClick}
-          routes={mapRoutes} start={from} end={to} me={me} fit={fit} hotspots={spots} hotspotLabel={t.hotTip} />
+          routes={mapRoutes} start={from} end={to} me={me} fit={fit} hotspots={spots} hotspotLabel={t.hotTip} contributionLevels={contributionLevels} />
       </div>
 
       {(picking || locMsg) && (
@@ -621,6 +625,7 @@ export default function Home() {
                     <button className="secondary" type="button" onClick={() => { const c = centroid(selected); setTo({ lng: c[0], lat: c[1], label: zName(selected) }); setRawRoutes([]); goTab("route"); }}><Icon name="route" />{t.routeHere}</button>
                     <button className="secondary span" type="button" onClick={() => setSos("live")}><Icon name="pin" />{t.shareTrip}<span className="sim-tag">{t.simulated}</span></button>
                   </div>
+                  <CommunityPanel zoneId={selected.id} zoneName={zName(selected)} score={s.score} reportCount={s.reportCount} lang={lang} signedIn={Boolean(email)} />
                   <h3>{t.comments}</h3>
                   {(() => {
                     const list = allComments.filter((c) => c.zone_id === selected.id && !hiddenComments.includes(c.id));

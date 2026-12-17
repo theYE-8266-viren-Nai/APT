@@ -39,6 +39,7 @@ The demo levels were proposed to fit the time available, and Blueue accepted the
 | Safety map | Real | Zones coloured by score, not exact incident pins |
 | Account | Real | Email and password, immediate sign-in, women-only self-declaration |
 | Report an incident, anonymous to the community | Real | Sign-in required. Category, time of day, zone |
+| Area community discussion | Simulated content with real message storage | Real ward locations, simulated seeded posts and replies, signed-in demo messages in Supabase |
 | Community alerts | Real | Recent alerts from other users |
 | Comment and update | Real | Include a "don't include names" note and a report button |
 | Risk alert | Real | Banner for zones scoring below 40 |

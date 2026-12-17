@@ -1,6 +1,6 @@
 # Sate Cha accounts and reporting
 
-Anyone can view the map. Incident reports require a signed-in account. Comments and comment flags still use the public client. Existing builds that submit reports as guests need the updated frontend.
+Anyone can view the map. Incident reports and new community discussion messages require a signed-in account. Comments and comment flags still use the public client. Existing builds that submit reports as guests need the updated frontend.
 
 ## Setup
 

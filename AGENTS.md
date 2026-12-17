@@ -14,6 +14,7 @@ Read `CLAUDE.md` (rules) and `CONTEXT.md` (decisions, formula, data) first. Prod
 - `app/page.tsx`: the whole UI (EN/MY text in the `T` dictionary at the top). `app/globals.css`: theme and layout.
 - `components/SafetySheet.tsx`: all simulated safety screens (SOS menu, Silent SOS, live location, Nearby Helpers, helper NRC + face check) and the evidence photo picker, with their own EN/MY text.
 - `components/AccountSheet.tsx`: Supabase email/password signup, sign-in and sign-out. Women-only registration uses a self-declaration. No camera or ID is requested.
+- `components/CommunityPanel.tsx`: simulated 3D community levels, seeded chat bubbles, replies and reactions for each selected area. Signed-in messages are stored in `community_messages`.
 - `components/LeafletMap.tsx`: Leaflet map, OpenStreetMap tiles, ward colours, routes, pins, hotspots.
 - `lib/scoring.ts`: the safety index formula (pure, tested). `lib/hotspots.ts`: ~150 m grid cells and hotspots. `lib/routing.ts`: walking routes from routing.openstreetmap.de and route scoring.
 - `data/zones.json` (563 wards + 3 township fallbacks + 2 demo zones), `townships.json`, `stops.json`, `sample-reports.json` (synthetic, demo zones only). Rebuild: `data/README.md`.
@@ -28,6 +29,7 @@ Labels must match the UI: **Real**, **Simulated**, **Planned**.
 - [x] Ward-level safety map of all Yangon on a real street map, coloured by score; tap a ward for score and reasons
 - [x] Search wards, townships and bus stops (EN/MY); "My location"
 - [x] Public map and signed-in incident reporting. Report rows contain a random device ID and omit email and account ID.
+- [x] Area discussions: simulated contributions and replies appear for selected wards. Signed-in demo messages can be shared through Supabase.
 - [x] Optional approximate spot (snapped to ~150 m); hotspots appear at 3+ reports in one cell
 - [x] Shared database via Supabase (polls every 10 s). Signed-in users with a current session can keep a report in the current tab on network failure.
 - [x] Recent reports feed (shown only for zones with 3+ reports)
