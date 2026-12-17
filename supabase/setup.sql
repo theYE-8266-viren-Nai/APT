@@ -1,5 +1,6 @@
--- Sate Cha database setup: reports, approximate locations and comments.
+-- Sate Cha database setup: reports, approximate locations, comments and signup.
 -- Paste the whole file into the Supabase SQL editor and press Run. Safe to run again.
+-- Then configure Auth as described in supabase/README.md.
 
 -- Anonymous incident reports. Run once in the Supabase SQL editor.
 -- Raw rows (with the random device id) are never readable by the app.
@@ -16,13 +17,40 @@ create table if not exists public.reports (
 
 alter table public.reports enable row level security;
 
--- Anyone can add a report, but cannot backdate it. No select, update or delete policy.
-drop policy if exists "anyone can add a report" on public.reports;
-create policy "anyone can add a report" on public.reports
-  for insert to anon, authenticated
-  with check (created_at between now() - interval '1 minute' and now() + interval '1 minute');
+-- Require a declaration at signup. Enable this Before User Created hook in Auth
+-- after installing the function (see config.toml). This is a self-declaration only.
+create or replace function public.check_sate_cha_signup(event jsonb)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select case
+    when event #> '{user,user_metadata,sate_cha_eligible}' = 'true'::jsonb
+      and coalesce(event #>> '{user,email}', '') <> ''
+    then '{}'::jsonb
+    else '{"error":{"http_code":403,"message":"Please confirm eligibility in the Sate Cha signup form."}}'::jsonb
+  end;
+$$;
 
-grant insert on public.reports to anon, authenticated;
+revoke execute on function public.check_sate_cha_signup(jsonb) from public, anon, authenticated;
+grant usage on schema public to supabase_auth_admin;
+grant execute on function public.check_sate_cha_signup(jsonb) to supabase_auth_admin;
+
+-- Check the session at insert time without adding an account identifier to the row.
+-- Keep the random device ID and the public view's existing verification logic.
+drop policy if exists "anyone can add a report" on public.reports;
+drop policy if exists "members can add a report" on public.reports;
+create policy "members can add a report" on public.reports
+  for insert to authenticated
+  with check (
+    (select auth.uid()) is not null
+    and (select auth.jwt() ->> 'is_anonymous') = 'false'
+    and created_at between now() - interval '1 minute' and now() + interval '1 minute'
+  );
+
+revoke insert on public.reports from anon;
+grant insert on public.reports to authenticated;
 
 -- Approximate report locations. Run once in the Supabase SQL editor, after 20261217_reports.sql.
 -- The app snaps a tapped point to the centre of a 0.0015-degree grid cell (about 165 m) before saving.

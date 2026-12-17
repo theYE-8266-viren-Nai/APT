@@ -46,3 +46,5 @@ Stack: Next.js (App Router) + Supabase, hosted on Vercel.
 - YBS-Data by thantthet (CC BY-SA 4.0)
 - OpenStreetMap tiles (tile.openstreetmap.org) and FOSSGIS OSRM walking routes (routing.openstreetmap.de)
 - Leaflet 1.9.4 (BSD-2-Clause)
+- Supabase Auth with @supabase/ssr 0.12.7 and @supabase/supabase-js 2.120.1 (MIT)
+- OpenAI Codex for account UI, report access policies and testing

@@ -6,13 +6,14 @@ import zonesData from "@/data/zones.json";
 import sampleData from "@/data/sample-reports.json";
 import townshipData from "@/data/townships.json";
 import stopData from "@/data/stops.json";
-import { createClient } from "@/lib/supabase/client";
+import { createClient, publicClient } from "@/lib/supabase/client";
 import { type Polygon } from "@/lib/geo";
 import { findRoutes, makeZoneLookup, nearestPath, scoreRoute, type LatLng } from "@/lib/routing";
 import { hotspots, hotspotsOnRoute, snapToCell, type Hotspot } from "@/lib/hotspots";
 import SafetySheet, { EvidencePicker, type SafetyView } from "@/components/SafetySheet";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
 import AssistantPanel from "@/components/AssistantPanel";
+import AccountSheet, { useAccount } from "@/components/AccountSheet";
 
 const LeafletMap = dynamic(() => import("@/components/LeafletMap"), { ssr: false, loading: () => <div className="leaflet-host loading">Loading map…</div> });
 
@@ -63,7 +64,7 @@ const DEMO_TRIP: [Place, Place] = [
 // ---------- words
 const T = {
   en: {
-    tagline: "Check an area before you go. Compare routes. Report what happened, anonymously.",
+    tagline: "Check an area before you go. Compare routes. Sign in to report anonymously.", memberTagline: "Check an area before you go. Compare routes. Report what happened anonymously.", account: "Account", signIn: "Sign in",
     search: "Search a ward, township or bus stop",
     locate: "My location", locating: "Finding you…", locateFail: "Couldn’t get your location.", outside: "You seem to be outside the mapped area.",
     lower: "Lower reported risk", care: "Use care", higher: "Higher reported risk", nodata: "Not enough data",
@@ -81,7 +82,7 @@ const T = {
     howBody: "Each area starts with an estimate from map data: how much of it is main road (a stand-in for lighting, since street lights aren’t mapped), how busy it is, and how close bus stops are. Once 3 people report incidents there, recent reports lower the score. Scores show reported risk, not whether a place is safe.",
     sos: "SOS", map: "Map", alertsTab: "Reports", reportTab: "Report", routeTab: "Route",
     formTitle: "Report an incident", formZone: "Where", formWhat: "What happened?", formWhen: "When", formSubmit: "Submit anonymously", formDone: "Report added ✓",
-    formNote: "No name or exact location is stored. Please don’t include anyone’s name.",
+    formNote: "Your report excludes your email, account ID and exact location. Please don’t include anyone’s name.",
     times: { morning: "Morning", afternoon: "Afternoon", evening: "Evening", night: "Night" },
     comments: "Comments and updates", commentsEmpty: "No comments yet. Share an update that could help others, like a broken light or a busy shop.",
     commentsLocked: "Comments show here once this area has 3 reports, to protect the people who post. You can still add one.",
@@ -105,7 +106,7 @@ const T = {
     routeNote: "Walking routes come from routing.openstreetmap.de, which receives the two points (not stored by Sate Cha). They follow public paths only, so they go around roads marked private or no entry on OpenStreetMap, such as gated compounds and campuses. Route scores average the areas you pass, weighted by distance. They are estimates, not a guarantee of safety.",
   },
   my: {
-    tagline: "မသွားမီ နေရာကို စစ်ကြည့်ပါ။ လမ်းကြောင်းများ နှိုင်းယှဉ်ပါ။ ဖြစ်ခဲ့သည်ကို အမည်မဖော်ဘဲ အစီရင်ခံပါ။",
+    tagline: "မသွားမီ နေရာကို စစ်ကြည့်ပါ။ လမ်းကြောင်းများ နှိုင်းယှဉ်ပါ။ အမည်မဖော်ဘဲ အစီရင်ခံရန် အကောင့်ဝင်ပါ။", memberTagline: "မသွားမီ နေရာကို စစ်ကြည့်ပါ။ လမ်းကြောင်းများ နှိုင်းယှဉ်ပါ။ ဖြစ်ခဲ့သည်ကို အမည်မဖော်ဘဲ အစီရင်ခံပါ။", account: "အကောင့်", signIn: "အကောင့်ဝင်မည်",
     search: "ရပ်ကွက်၊ မြို့နယ် သို့မဟုတ် ဘတ်စ်ကားမှတ်တိုင် ရှာရန်",
     locate: "ကျွန်ုပ်၏တည်နေရာ", locating: "ရှာနေသည်…", locateFail: "တည်နေရာ မရရှိပါ။", outside: "မြေပုံဧရိယာ အပြင်ဘက်တွင် ရှိနေပုံရသည်။",
     lower: "အန္တရာယ် နည်းသည်ဟု အစီရင်ခံ", care: "သတိထားပါ", higher: "အန္တရာယ် များသည်ဟု အစီရင်ခံ", nodata: "အချက်အလက် မလုံလောက်",
@@ -123,7 +124,7 @@ const T = {
     howBody: "နေရာတိုင်းကို မြေပုံဒေတာမှ ခန့်မှန်းထားသည် - လမ်းမကြီး အချိုး (လမ်းမီး ဒေတာမရှိ၍)၊ လူစည်ကားမှု နှင့် ဘတ်စ်ကားမှတ်တိုင် အကွာအဝေး။ လူ ၃ ဦး အစီရင်ခံပြီးနောက် လတ်တလော အစီရင်ခံချက်များက အမှတ်ကို လျှော့ချသည်။ အမှတ်သည် အစီရင်ခံထားသော အန္တရာယ်ကိုသာ ပြသည်၊ လုံခြုံကြောင်း အာမမခံပါ။",
     sos: "SOS", map: "မြေပုံ", alertsTab: "အစီရင်ခံချက်", reportTab: "အစီရင်ခံ", routeTab: "လမ်းကြောင်း",
     formTitle: "ဖြစ်ရပ်ကို အစီရင်ခံပါ", formZone: "နေရာ", formWhat: "ဘာဖြစ်ခဲ့သလဲ?", formWhen: "အချိန်", formSubmit: "အမည်မဖော်ဘဲ ပို့မည်", formDone: "ပို့ပြီးပါပြီ ✓",
-    formNote: "အမည် သို့မဟုတ် တိကျသောနေရာကို မသိမ်းပါ။ မည်သူ၏အမည်ကိုမျှ မထည့်ပါနှင့်။",
+    formNote: "အစီရင်ခံစာတွင် အီးမေးလ်၊ အကောင့် ID နှင့် တည်နေရာအတိအကျ မပါပါ။ မည်သူ့အမည်ကိုမျှ မထည့်ပါနှင့်။",
     times: { morning: "မနက်", afternoon: "နေ့လယ်", evening: "ညနေ", night: "ည" },
     comments: "မှတ်ချက်နှင့် အခြေအနေသစ်များ", commentsEmpty: "မှတ်ချက် မရှိသေးပါ။ မီးပျက်နေခြင်း၊ ဆိုင်ဖွင့်ထားခြင်း စသည့် အခြားသူများကို အထောက်အကူဖြစ်မည့် အချက်များ မျှဝေပါ။",
     commentsLocked: "ပို့သူများကို ကာကွယ်ရန် ဤနေရာတွင် အစီရင်ခံချက် ၃ ခုရှိမှ မှတ်ချက်များကို ပြသည်။ မှတ်ချက် ထည့်နိုင်ပါသည်။",
@@ -188,6 +189,7 @@ function Icon({ name }: { name: string }) {
     phone: "M6 3h3l1.4 4-2 1.4a16 16 0 0 0 5.2 5.2l1.4-2 4 1.4v3c0 1.1-.9 2-2 2C10.4 18 6 13.6 6 8V5c0-1.1.9-2 2-2Z",
     image: "M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Zm3 12 3-3 2 2 2-2 3 3M15.5 8.5h.01",
     chat: "M20 11.5a7.5 7.5 0 0 1-8 7.5 8.7 8.7 0 0 1-3-.5L4 20l1.5-4A7.5 7.5 0 1 1 20 11.5Z M8 11h.01M12 11h.01M16 11h.01",
+    account: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0",
     search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4",
     locate: "M12 2v3M12 19v3M2 12h3M19 12h3M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
     route: "M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6 15V9a4 4 0 0 1 4-4h6M18 9v6a4 4 0 0 1-4 4H8",
@@ -228,6 +230,8 @@ export default function Home() {
   const [commentMsg, setCommentMsg] = useState<string | null>(null);
   const [commentsDb, setCommentsDb] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const email = useAccount();
+  const [accountOpen, setAccountOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("area");
   const [sheet, setSheet] = useState<"peek" | "open">("peek");
 
@@ -247,14 +251,14 @@ export default function Home() {
 
   async function loadRemote() {
     try {
-      const { data, error } = await createClient().from("reports_public").select("*").order("created_at", { ascending: false }).limit(1000);
+      const { data, error } = await publicClient().from("reports_public").select("*").order("created_at", { ascending: false }).limit(1000);
       if (error) throw error;
       setRemoteReports((data ?? []).map((d) => ({ ...d, device_id: "shared-" + d.id }) as StoredReport));
       setDb("live");
       setNow(new Date());
     } catch { setDb("offline"); }
     try {
-      const { data, error } = await createClient().from("comments_public").select("id, zone_id, body, created_at").order("created_at", { ascending: false }).limit(500);
+      const { data, error } = await publicClient().from("comments_public").select("id, zone_id, body, created_at").order("created_at", { ascending: false }).limit(500);
       if (error) throw error;
       setRemoteComments(data ?? []); setCommentsDb(true);
     } catch { setCommentsDb(false); }
@@ -266,7 +270,7 @@ export default function Home() {
     if (body.length < 3) return;
     if (looksPersonal(body)) { setCommentMsg(t.commentPersonal); return; }
     let saved = false;
-    if (commentsDb) { const { error } = await createClient().from("comments").insert({ zone_id: zoneId, body, device_id: deviceId }); if (!error) { saved = true; await loadRemote(); } }
+    if (commentsDb) { const { error } = await publicClient().from("comments").insert({ zone_id: zoneId, body, device_id: deviceId }); if (!error) { saved = true; await loadRemote(); } }
     if (!saved) setLocalComments((c) => [{ id: "local-" + Date.now(), zone_id: zoneId, body, created_at: new Date().toISOString(), mine: true }, ...c]);
     setCommentText(""); setCommentMsg(t.commentDone);
     window.setTimeout(() => setCommentMsg(null), 2500);
@@ -275,7 +279,7 @@ export default function Home() {
     const next = [...hiddenComments, id];
     setHiddenComments(next);
     window.localStorage.setItem("satecha-hidden-comments", JSON.stringify(next));
-    if (commentsDb && !id.startsWith("local-") && !seedCommentIds.has(id)) await createClient().from("comment_flags").insert({ comment_id: id, device_id: deviceId });
+    if (commentsDb && !id.startsWith("local-") && !seedCommentIds.has(id)) await publicClient().from("comment_flags").insert({ comment_id: id, device_id: deviceId });
   }
   useEffect(() => { setCommentText(""); setCommentMsg(null); }, [selectedId]);
   useEffect(() => { loadRemote(); const timer = window.setInterval(loadRemote, 10000); return () => window.clearInterval(timer); }, []);
@@ -421,6 +425,7 @@ export default function Home() {
     setComposer(true);
   }
   async function submitReport() {
+    if (!email) { setAccountOpen(true); return; }
     if (!form.category) return;
     const row = { zone_id: form.zone, category: form.category, time_of_day: form.time, device_id: deviceId, cell_lat: form.spot?.lat ?? null, cell_lng: form.spot?.lng ?? null };
     let saved = false;
@@ -429,6 +434,7 @@ export default function Home() {
       // older database without the location columns: save the report without them
       if (error && form.spot) ({ error } = await createClient().from("reports").insert({ zone_id: row.zone_id, category: row.category, time_of_day: row.time_of_day, device_id: row.device_id }));
       if (!error) { saved = true; await loadRemote(); }
+      else if (error.code === "42501" || error.code === "401") { await createClient().auth.signOut({ scope: "local" }); setAccountOpen(true); return; }
     }
     if (!saved) setLocalReports((c) => [{ ...row, id: "local-" + Date.now(), created_at: new Date().toISOString() }, ...c]);
     setNow(new Date());
@@ -471,6 +477,7 @@ export default function Home() {
       <div className="top-actions">
         <button className="chip" type="button" onClick={() => locate()}><Icon name="locate" />{t.locate}</button>
         <button className="assistant-header-button" type="button" onClick={() => setAssistantOpen(true)}><Icon name="chat" />Ask Sate Cha</button>
+        <button className="chip account-trigger" type="button" onClick={() => setAccountOpen(true)} aria-haspopup="dialog" aria-label={email ? t.account : t.signIn}><Icon name="account" /><span>{email ? t.account : t.signIn}</span></button>
         <button className="chip" type="button" onClick={() => setLang(my ? "en" : "my")} aria-label="Switch language">{my ? "EN" : "မြန်မာ"}</button>
         <button className="chip" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light" : "Dark"}</button>
         <span className={"chip sync " + db}><i />{syncLabel}</span>
@@ -520,7 +527,7 @@ export default function Home() {
                   <p className="muted">{t.pickBody}</p>
                   <p className="small muted">{t.tryDemo}</p>
                   <div className="demo-row">{demoZones.map((z) => <button key={z.id} type="button" className="chip" onClick={() => select(z, { fit: true })}><i className={"dot " + colourClass[scores[z.id].colour]} />{zName(z)}</button>)}</div>
-                  <p className="small muted tagline">{t.tagline}</p>
+                  <p className="small muted tagline">{email ? t.memberTagline : t.tagline}</p>
                 </div>
               ) : (
                 <>
@@ -657,7 +664,9 @@ export default function Home() {
         <button type="button" className="nav-sos" onClick={() => setSos("menu")}><Icon name="shield" />{t.sos}</button>
       </nav>
 
-      {composer && (
+      {(accountOpen || (composer && !email)) && <AccountSheet lang={lang} email={email} reporting={composer} onClose={() => { setAccountOpen(false); setComposer(false); }} />}
+
+      {composer && email && (
         <div className="backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setComposer(false); }}>
           <section className="sheet" role="dialog" aria-modal="true" aria-labelledby="form-title">
             <div className="sheet-head"><h2 id="form-title">{t.formTitle}</h2><button className="icon-btn" type="button" onClick={() => setComposer(false)} aria-label={t.close}><Icon name="close" /></button></div>

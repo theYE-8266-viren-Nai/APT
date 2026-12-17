@@ -30,6 +30,8 @@ html:has(.app.light) body{background:#fff6fa}
 .panel-tabs button.on{background:var(--pink);border-color:var(--pink);color:#fff}
 .top-actions{position:absolute;z-index:5;top:16px;right:16px;display:flex;gap:8px;align-items:center}
 .top-actions .chip,.top-actions .assistant-header-button{min-height:40px;box-shadow:0 4px 14px #00000033}
+.account-trigger{font-weight:600}.account-trigger:hover{border-color:var(--pink)}
+body:has(dialog[open]){overflow:hidden}
 .chip{display:inline-flex;align-items:center;gap:6px;min-height:38px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 12px;font-size:.8rem;white-space:nowrap}
 .chip svg{width:16px;height:16px}
 .chip.sync{gap:7px}

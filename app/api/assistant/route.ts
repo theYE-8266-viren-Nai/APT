@@ -18,10 +18,10 @@ Q: Where do I find SOS?
 A: Use the SOS button in the top bar or bottom navigation. It provides options such as calling emergency services or sharing your location. Sate Cha does not dispatch emergency services automatically.
 
 Q: How do I report an incident?
-A: Choose Report, select the area and incident type, add the approximate location if safe, then submit. Do not include private phone numbers or identity documents in a report.
+A: Choose Report and sign in with email and password. To register, confirm that you are a woman and complete the simulated camera check. Choose the area and incident type, optionally add an approximate location, then submit.
 
 Q: Can I report anonymously?
-A: Yes. Sate Cha is designed for anonymous community reporting. Share only information that is safe for you to disclose.
+A: You need to sign in to submit. Reports exclude email and account ID. A random device ID helps compare reports and is hidden from the public. Anyone can browse the map.
 
 Q: What evidence can I add?
 A: Add text and, when configured, image, video, or voice evidence. Only collect evidence if doing so does not put you or someone else at greater risk.

@@ -1,8 +1,8 @@
 "use client";
 
 // Simulated safety screens: SOS, Silent SOS, live location sharing, Nearby Helpers,
-// helper NRC + face check, and evidence photo. Nothing here contacts anyone, reads the
-// real location, uploads a file or stores an NRC. Every screen says so.
+// helper NRC + camera check, and evidence photo. The camera check is real, but its
+// result is deliberately simulated for testing and nothing is uploaded or stored.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -36,8 +36,8 @@ const W = {
     verifyTitle: "Helper check", verifyIntro: "Only helpers are checked. People who report stay anonymous and are never asked for an NRC or photo.",
     step1: "1. NRC", step2: "2. Face check", step3: "3. Done",
     nrcUse: "Use sample NRC", nrcNote: "This demo never accepts a real NRC number. The sample is fake and isn’t stored.",
-    faceNote: "Uses a drawn sample photo, not the camera. A real version would compare it with the NRC photo.",
-    faceRun: "Run face match", faceRunning: "Checking…", faceOk: "Face matches the sample NRC (simulated)",
+    faceNote: "Camera check only. This test does not classify gender, and the result lets every tester continue.",
+    faceRun: "Open camera", faceRunning: "Checking camera…", faceCapture: "Capture selfie", faceRetake: "Retake selfie", faceOk: "Camera check passed (simulated)", faceDenied: "Camera access is unavailable. Allow camera access, then try again.", faceCaptured: "Selfie captured locally. It was not uploaded.",
     doneTitle: "Verified helper (simulated)", doneBody: "In a real version, helpers would also be interviewed and could be removed after reports.", restart: "Start again", next: "Next",
     // evidence
     evAdd: "Attach sample photo", evTitle: "Evidence photo", evNote: "Sample image only. It isn’t uploaded and is never shown publicly. Private evidence storage is planned.", evRemove: "Remove",
@@ -65,8 +65,8 @@ const W = {
     verifyTitle: "ကူညီသူ စစ်ဆေးခြင်း", verifyIntro: "ကူညီသူများကိုသာ စစ်ဆေးသည်။ အစီရင်ခံသူများသည် အမည်မဖော်ဘဲ ရှိနေပြီး မှတ်ပုံတင် သို့မဟုတ် ဓာတ်ပုံ မတောင်းပါ။",
     step1: "၁။ မှတ်ပုံတင်", step2: "၂။ မျက်နှာစစ်ဆေး", step3: "၃။ ပြီးပြီ",
     nrcUse: "နမူနာ မှတ်ပုံတင် သုံးမည်", nrcNote: "ဤနမူနာတွင် မှတ်ပုံတင်နံပါတ်အစစ်ကို လုံးဝ လက်မခံပါ။ နမူနာသည် အတုဖြစ်ပြီး မသိမ်းပါ။",
-    faceNote: "ကင်မရာမသုံးဘဲ ရေးဆွဲထားသော နမူနာပုံကို သုံးသည်။ အစစ်ဗားရှင်းတွင် မှတ်ပုံတင်ဓာတ်ပုံနှင့် နှိုင်းယှဉ်မည်။",
-    faceRun: "မျက်နှာ နှိုင်းယှဉ်မည်", faceRunning: "စစ်ဆေးနေသည်…", faceOk: "နမူနာ မှတ်ပုံတင်နှင့် ကိုက်ညီသည် (စမ်းသပ်)",
+    faceNote: "ကင်မရာစမ်းသပ်ခြင်းသာ ဖြစ်သည်။ ကျား၊ မ ခွဲခြားစစ်ဆေးခြင်း မပြုပါ။ စမ်းသပ်သူတိုင်း ဆက်လုပ်နိုင်ပါသည်။",
+    faceRun: "ကင်မရာဖွင့်မည်", faceRunning: "ကင်မရာ စစ်ဆေးနေသည်…", faceCapture: "ဆယ်လ်ဖီ ရိုက်မည်", faceRetake: "ပြန်ရိုက်မည်", faceOk: "ကင်မရာစစ်ဆေးမှု အောင်မြင်သည် (စမ်းသပ်)", faceDenied: "ကင်မရာ မရရှိပါ။ ကင်မရာခွင့်ပြုပြီး ထပ်ကြိုးစားပါ။", faceCaptured: "ဆယ်လ်ဖီကို စက်ထဲတွင်သာ ဖမ်းယူထားပါသည်။ မတင်ပါ။",
     doneTitle: "စစ်ဆေးပြီး ကူညီသူ (စမ်းသပ်)", doneBody: "အစစ်ဗားရှင်းတွင် ကူညီသူများကို အင်တာဗျူးမည်ဖြစ်ပြီး တိုင်ကြားချက်ရှိပါက ဖယ်ရှားနိုင်သည်။", restart: "ပြန်စမည်", next: "ရှေ့သို့",
     evAdd: "နမူနာဓာတ်ပုံ တွဲမည်", evTitle: "သက်သေဓာတ်ပုံ", evNote: "နမူနာပုံသာ ဖြစ်သည်။ မတင်ပါ၊ အများကို ဘယ်တော့မှ မပြပါ။ သီးသန့်သိမ်းဆည်းမှုကို စီစဉ်ထားသည်။", evRemove: "ဖယ်မည်",
   },
@@ -212,12 +212,38 @@ function Verify({ lang }: { lang: Lang }) {
   const w = W[lang];
   const [step, setStep] = useState(1);
   const [nrc, setNrc] = useState("");
-  const [face, setFace] = useState<"idle" | "running" | "ok">("idle");
+  const [face, setFace] = useState<"idle" | "opening" | "ready" | "captured" | "ok" | "error">("idle");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stopCamera = () => { streamRef.current?.getTracks().forEach((track) => track.stop()); streamRef.current = null; if (videoRef.current) videoRef.current.srcObject = null; };
+  const openCamera = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) { setFace("error"); return; }
+    setFace("opening");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 720 } }, audio: false });
+      streamRef.current = stream;
+      if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
+      setFace("ready");
+    } catch { setFace("error"); }
+  };
+  const captureFace = () => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || video.readyState < 2) { setFace("error"); return; }
+    canvas.width = video.videoWidth || 720;
+    canvas.height = video.videoHeight || 720;
+    canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    // The frame is intentionally never converted to a file or sent anywhere.
+    stopCamera();
+    setFace("captured");
+  };
   useEffect(() => {
-    if (face !== "running") return;
-    const t = window.setTimeout(() => setFace("ok"), 1600);
+    if (face !== "captured") return;
+    const t = window.setTimeout(() => setFace("ok"), 700);
     return () => window.clearTimeout(t);
   }, [face]);
+  useEffect(() => () => stopCamera(), []);
   return (
     <>
       <p className="muted small">{w.verifyIntro}</p>
@@ -235,22 +261,27 @@ function Verify({ lang }: { lang: Lang }) {
       )}
       {step === 2 && (
         <>
-          <div className="face-row">
-            <div><SampleFace /><small>NRC</small></div>
-            <span className={"face-link " + face}>{face === "ok" ? "✓" : "⇄"}</span>
-            <div><SampleFace /><small>{w.sample}</small></div>
+          <div className="camera-check">
+            <video ref={videoRef} className={"camera-preview " + (face === "ready" ? "on" : "")} autoPlay muted playsInline aria-label={w.faceRun} />
+            {face === "idle" && <SampleFace />}
+            {face === "captured" || face === "ok" ? <div className="camera-captured"><Ico d="M4 12l5 5L20 6" /><small>{w.faceCaptured}</small></div> : null}
+            <canvas ref={canvasRef} className="camera-canvas" aria-hidden="true" />
           </div>
           <p className="note"><Ico d={P.shield} />{w.faceNote}</p>
+          {face === "error" && <p className="note warn" role="alert">{w.faceDenied}</p>}
           {face === "ok" && <p className="ok-text" role="status">{w.faceOk}</p>}
-          {face !== "ok"
-            ? <button className="primary wide" type="button" disabled={face === "running"} onClick={() => setFace("running")}>{face === "running" ? w.faceRunning : w.faceRun}</button>
-            : <button className="primary wide" type="button" onClick={() => setStep(3)}>{w.next}</button>}
+          {face === "captured" && <p className="muted small" role="status">{w.faceCaptured}</p>}
+          {face === "ok"
+            ? <button className="primary wide" type="button" onClick={() => setStep(3)}>{w.next}</button>
+            : face === "ready"
+              ? <button className="primary wide" type="button" onClick={captureFace}>{w.faceCapture}</button>
+              : <button className="primary wide" type="button" disabled={face === "opening" || face === "captured"} onClick={openCamera}>{face === "opening" ? w.faceRunning : face === "captured" ? w.faceRunning : face === "error" ? w.faceRun : w.faceRun}</button>}
         </>
       )}
       {step === 3 && (
         <>
           <div className="accepted"><span className="avatar big">✓</span><div><b>{w.doneTitle}</b><p className="muted small">{w.doneBody}</p></div></div>
-          <button className="secondary wide" type="button" onClick={() => { setStep(1); setNrc(""); setFace("idle"); }}>{w.restart}</button>
+          <button className="secondary wide" type="button" onClick={() => { stopCamera(); setStep(1); setNrc(""); setFace("idle"); }}>{w.restart}</button>
         </>
       )}
     </>
@@ -300,7 +331,7 @@ export default function SafetySheet({ lang, initial = "menu", area, onClose }: {
   const titles: Record<SafetyView, string> = { menu: w.title, live: w.liveTitle, helpers: w.helpersTitle, verify: w.verifyTitle };
   return (
     <div className="backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <section className="sheet" role="dialog" aria-modal="true" aria-labelledby="safety-title">
+      <section className={view === "verify" ? "sheet helper-check" : "sheet"} role="dialog" aria-modal="true" aria-labelledby="safety-title">
         <div className="sheet-head">
           {view !== "menu" && <button className="icon-btn" type="button" onClick={() => setView("menu")} aria-label={w.back}><Ico d={P.back} /></button>}
           <h2 id="safety-title">{titles[view]}</h2>

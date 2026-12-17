@@ -37,7 +37,8 @@ The demo levels were proposed to fit the time available, and Blueue accepted the
 | Feature | Demo level | Notes |
 |---|---|---|
 | Safety map | Real | Zones coloured by score, not exact incident pins |
-| Report an incident, anonymous | Real | Category, time of day, zone |
+| Account | Real | Email and password, immediate sign-in, women-only self-declaration |
+| Report an incident, anonymous to the community | Real | Sign-in required. Category, time of day, zone |
 | Community alerts | Real | Recent alerts from other users |
 | Comment and update | Real | Include a "don't include names" note and a report button |
 | Risk alert | Real | Banner for zones scoring below 40 |
@@ -50,7 +51,9 @@ The demo levels were proposed to fit the time available, and Blueue accepted the
 
 Notes:
 - **Silent SOS:** a teammate suggested pressing the power button 5 times. A web app cannot detect that button, so show it as planned.
-- **NRC and face checks:** the team wants accounts opened with both. The proposal is to require them **for helpers only**, because linking reports to an NRC and a face would break anonymity. Confirm with the team.
+- **Accounts (decided 17 Dec):** the map remains public. Incident reports require Supabase sign-in. Registration requires self-declaring as a woman. Neither gender nor email ownership is independently verified. Report rows contain a random device ID but omit the account ID and email. Authenticated requests may still be linkable through infrastructure logs.
+- **Signup camera check (decided 17 Dec):** every new account uses a real browser camera preview with a local selfie capture. The result is intentionally simulated and passes every tester. No gender classification, biometric matching or upload.
+- **NRC and face checks (decided 17 Dec):** simulated for helpers only, using a fake NRC and sample drawings.
 - **Nearby Helpers:** let her choose whether to alert helpers, and share only an approximate area until she accepts one.
 
 Future plans: AI assistant that turns Burmese text into report fields, commute partner matching, real GPS and SOS, adjusting reports by active users per zone.
@@ -252,6 +255,6 @@ Answered 17 Dec: **2** Next.js + Supabase, hosted on Vercel. **4** All of Yangon
 3. **Target user.** Proposed: a female student in Yangon travelling home after evening class.
 4. **Area.** Is Hlaing confirmed?
 5. **Formula.** Does the team accept the version in section 4?
-6. **NRC and face checks.** Helpers only, or everyone?
+6. **NRC and face checks.** Answered 17 Dec. Helpers only, simulated.
 7. **Anonymous but distinct users.** Verification needs "a different user" without revealing identity. A random device ID is the simplest option, but can be faked.
 8. **Team roles.** Who codes, designs, tests and pitches?

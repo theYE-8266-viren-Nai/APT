@@ -6,13 +6,14 @@ Read `CLAUDE.md` (rules) and `CONTEXT.md` (decisions, formula, data) first. Prod
 
 1. `npm install`
 2. Create `.env.local` with `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (ask Blueue; never commit it).
-3. Database: paste `supabase/setup.sql` into the Supabase SQL editor and run it once (safe to re-run). Without it the app works but shows "Offline" and keeps reports on the device.
+3. Database: run `supabase/setup.sql` in the Supabase SQL editor, then configure the signup hook and email provider per `supabase/README.md`. Without Auth the map is still public, but reports require sign-in.
 4. `npm run dev` → http://localhost:3000. `npm test` runs the scoring and hotspot tests (14). `npx tsc --noEmit` should be clean.
 
 ## Where things are
 
 - `app/page.tsx`: the whole UI (EN/MY text in the `T` dictionary at the top). `app/globals.css`: theme and layout.
 - `components/SafetySheet.tsx`: all simulated safety screens (SOS menu, Silent SOS, live location, Nearby Helpers, helper NRC + face check) and the evidence photo picker, with their own EN/MY text.
+- `components/AccountSheet.tsx`: Supabase email/password signup, sign-in and sign-out. Women-only registration uses a self-declaration. No camera or ID is requested.
 - `components/LeafletMap.tsx`: Leaflet map, OpenStreetMap tiles, ward colours, routes, pins, hotspots.
 - `lib/scoring.ts`: the safety index formula (pure, tested). `lib/hotspots.ts`: ~150 m grid cells and hotspots. `lib/routing.ts`: walking routes from routing.openstreetmap.de and route scoring.
 - `data/zones.json` (563 wards + 3 township fallbacks + 2 demo zones), `townships.json`, `stops.json`, `sample-reports.json` (synthetic, demo zones only). Rebuild: `data/README.md`.
@@ -26,9 +27,9 @@ Labels must match the UI: **Real**, **Simulated**, **Planned**.
 
 - [x] Ward-level safety map of all Yangon on a real street map, coloured by score; tap a ward for score and reasons
 - [x] Search wards, townships and bus stops (EN/MY); "My location"
-- [x] Anonymous report form (category, time of day, ward) that changes the score
+- [x] Public map and signed-in incident reporting. Report rows contain a random device ID and omit email and account ID.
 - [x] Optional approximate spot (snapped to ~150 m); hotspots appear at 3+ reports in one cell
-- [x] Shared database via Supabase (polls every 10 s), offline fallback
+- [x] Shared database via Supabase (polls every 10 s). Signed-in users with a current session can keep a report in the current tab on network failure.
 - [x] Recent reports feed (shown only for zones with 3+ reports)
 - [x] Risk alert banner for zones below 40 (needs real reports; zones with <3 reports never show red)
 - [x] Comments on an area with "don't include names" note, phone/NRC-number block and a Report button (hidden after 2 reports)
@@ -44,7 +45,8 @@ Every screen shows a "Simulated" banner or tag. Nothing contacts anyone, reads t
 - [x] Silent SOS: hold 2 s, no sound, quiet "alert sent" with cancel. Power-button ×5 trigger labelled **Planned**
 - [x] Live location sharing: dot moves along a pre-set path on a drawn map, sample trusted contact, timer, stop/start. Also opened by "Share my trip" on a zone
 - [x] Nearby Helpers: 3 made-up profiles; she chooses to alert; only the approximate area is shared until she accepts one; accept/decline; cancel
-- [x] Helper check (helpers only): fake sample NRC `12/DEMO(N)000000` (no input for a real one), drawn sample face, simulated match, "Verified helper" badge
+- [x] Signup camera check: real browser camera preview and local selfie capture, then an intentionally simulated pass for every tester. No gender classification or upload.
+- [x] Helper check: fake sample NRC `12/DEMO(N)000000` and sample-only face comparison.
 - [x] Evidence photo in the report form: attaches a drawn sample image only, never uploaded or public
 
 ### To do, 18 Dec morning (in this order)
