@@ -6,3 +6,8 @@ out
 *.log
 .DS_Store
 .impeccable
+
+# raw downloads (rebuild with scripts/build-zones.js)
+data/ybs/
+data/yangon-osm.json
+data/yangon-townships-osm.json
