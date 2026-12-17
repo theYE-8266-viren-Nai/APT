@@ -204,3 +204,8 @@ html:has(.app.light) body{background:#fff6fa}
 .link-btn{background:none;border:0;padding:2px 4px;color:var(--muted);font-size:.78rem;text-decoration:underline;cursor:pointer}
 .comment-form{display:flex;gap:8px;align-items:stretch}
 .comment-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:12px;background:var(--surface2);color:var(--white);padding:9px 11px;font:inherit;font-size:.9rem}
+.dot.hot{background:radial-gradient(circle,#f15d6d 30%,#f15d6d55 70%)}
+.field.spot{display:flex;flex-direction:column;gap:6px}
+.spot-actions{display:flex;gap:8px;flex-wrap:wrap}
+.spot-set{margin:0;display:flex;align-items:center;gap:6px;color:var(--good);font-size:.88rem}
+.spot-set svg{width:16px;height:16px}

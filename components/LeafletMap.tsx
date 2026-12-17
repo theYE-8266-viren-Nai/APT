@@ -16,13 +16,15 @@ type Props = {
   selectedId: string | null;
   theme: "dark" | "light";
   picking: boolean;
-  onMapClick: (p: LatLng) => void;
+  onMapClick: (p: LatLng, zoom: number) => void;
   onZoneClick: (id: string, p: LatLng) => void;
   routes: MapRoute[];
   start: Pin | null;
   end: Pin | null;
   me: LatLng | null;
   fit: { key: number; bounds: [number, number][] } | null; // [lat, lng] points to fit
+  hotspots: { key: string; lat: number; lng: number; count: number; weight: number }[];
+  hotspotLabel: (n: number) => string;
 };
 
 // Standard OpenStreetMap tiles (light use, with attribution). Dark mode inverts them with CSS.
@@ -39,6 +41,7 @@ export default function LeafletMap(p: Props) {
   const tiles = useRef<L.TileLayer | null>(null);
   const zoneLayers = useRef(new Map<string, L.Polygon>());
   const overlay = useRef<L.LayerGroup | null>(null);
+  const hotLayer = useRef<L.LayerGroup | null>(null);
   const townshipLayers = useRef<L.Polygon[]>([]);
   const cb = useRef(p);
   cb.current = p;
@@ -55,7 +58,7 @@ export default function LeafletMap(p: Props) {
       layer.bindTooltip(z.label, { sticky: true, direction: "top", className: "zone-tip" });
       layer.on("click", (e: L.LeafletMouseEvent) => {
         L.DomEvent.stopPropagation(e);
-        if (cb.current.picking) cb.current.onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng });
+        if (cb.current.picking) cb.current.onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng }, m.getZoom());
         else cb.current.onZoneClick(z.id, { lat: e.latlng.lat, lng: e.latlng.lng });
       });
       layer.addTo(m);
@@ -63,8 +66,9 @@ export default function LeafletMap(p: Props) {
     }
     townshipLayers.current = cb.current.townships.map((t) => L.polygon(toLatLngs(t.polygon), { renderer, interactive: false, fill: false, weight: 2, color: "#ed4f83", opacity: 0.7 }).addTo(m));
     m.on("zoomend", () => restyle.current());
+    hotLayer.current = L.layerGroup().addTo(m);
     overlay.current = L.layerGroup().addTo(m);
-    m.on("click", (e: L.LeafletMouseEvent) => { if (cb.current.picking) cb.current.onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng }); });
+    m.on("click", (e: L.LeafletMouseEvent) => { if (cb.current.picking) cb.current.onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng }, m.getZoom()); });
     const pts = cb.current.townships.flatMap((t) => t.polygon.flat()).map(([lon, lat]) => [lat, lon] as [number, number]);
     m.fitBounds(L.latLngBounds(pts), { padding: [10, 10] });
     return () => { m.remove(); map.current = null; zoneLayers.current.clear(); };
@@ -118,6 +122,18 @@ export default function LeafletMap(p: Props) {
     if (p.end) L.marker([p.end.lat, p.end.lng], { icon: pin("end", "B"), interactive: false }).addTo(g);
     if (p.me) L.circleMarker([p.me.lat, p.me.lng], { radius: 8, color: "#fff", weight: 2, fillColor: "#4aa3ff", fillOpacity: 1, interactive: false }).addTo(g);
   }, [p.routes, p.start, p.end, p.me, p.theme]);
+
+  // reported hotspots: soft circles about one grid cell wide, never exact points
+  useEffect(() => {
+    const g = hotLayer.current; if (!g) return;
+    g.clearLayers();
+    for (const h of p.hotspots) {
+      const strength = Math.min(1, h.weight / 10);
+      L.circle([h.lat, h.lng], { radius: 140, stroke: false, fillColor: "#f15d6d", fillOpacity: 0.18 + 0.25 * strength, interactive: true })
+        .bindTooltip(p.hotspotLabel(h.count), { direction: "top", className: "zone-tip" }).addTo(g);
+      L.circle([h.lat, h.lng], { radius: 70, stroke: false, fillColor: "#f15d6d", fillOpacity: 0.25 + 0.3 * strength, interactive: false }).addTo(g);
+    }
+  }, [p.hotspots, p.hotspotLabel]);
 
   // fit to a requested area
   useEffect(() => {

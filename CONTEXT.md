@@ -73,6 +73,8 @@ Never let Score go below 0. Compare unrounded values with the cutoffs.
 
 **Why the change:** reports come only from users, so every zone starts with none. The old version left new zones grey, and skipping the missing factor could have made a score *rise* when the first reports arrived.
 
+**Decided (17 Dec): approximate report locations.** A report can carry an optional spot, snapped to the centre of a 0.0015° grid cell (about 150 m) before saving; the database rejects anything that isn't a cell centre. A cell shows as a "reported hotspot" only once it holds 3+ reports. Routes lose 5 points per hotspot passed within 120 m, at most 20. Exact points are never stored or shown.
+
 ### Factor values (0–100, higher is better)
 
 | Factor | Values |

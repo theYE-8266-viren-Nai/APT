@@ -9,6 +9,7 @@ import stopData from "@/data/stops.json";
 import { createClient } from "@/lib/supabase/client";
 import { type Polygon } from "@/lib/geo";
 import { findRoutes, makeZoneLookup, nearestPath, scoreRoute, type LatLng } from "@/lib/routing";
+import { hotspots, hotspotsOnRoute, snapToCell, type Hotspot } from "@/lib/hotspots";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
 
 const LeafletMap = dynamic(() => import("@/components/LeafletMap"), { ssr: false, loading: () => <div className="leaflet-host loading">Loading map…</div> });
@@ -32,10 +33,10 @@ type Zone = {
 };
 type Township = { id: string; name: string; name_mm: string | null; polygon: Polygon };
 type Stop = { id: string; name: string; name_mm: string; road: string; lat: number; lng: number; zone_id: string };
-type StoredReport = Report & { time_of_day: string };
+type StoredReport = Report & { time_of_day: string; cell_lat?: number | null; cell_lng?: number | null };
 type Lang = "en" | "my";
 type Place = LatLng & { label: string; snapGap?: number; snapped?: LatLng };
-type RouteOption = { id: string; coords: number[][]; distance: number; minutes: number; score: number; weakest: Zone | null; weakestScore: number };
+type RouteOption = { id: string; coords: number[][]; distance: number; minutes: number; score: number; weakest: Zone | null; weakestScore: number; hot: number };
 
 const zones = zonesData.zones as Zone[];
 const zoneById = new Map(zones.map((z) => [z.id, z]));
@@ -85,6 +86,11 @@ const T = {
     commentPlaceholder: "Add an update (no names, numbers or exact addresses)", commentPost: "Post", commentFlag: "Report", commentYours: "yours",
     commentNote: "Don’t include anyone’s name, phone number or exact address. Comments reported by 2 people are hidden.",
     commentDone: "Comment posted anonymously ✓", commentPersonal: "This looks like it has a phone or NRC number. Please remove it before posting.",
+    spotZoom: "Zoomed in. Now tap the spot where it happened.",
+    spotLabel: "Where exactly? (optional)", spotMap: "Mark on map", spotMe: "Use my location", spotRemove: "Remove",
+    spotSet: "Spot marked, rounded to about 150 m", spotNote: "Only an approximate spot is saved, never the exact point. It shows on the map only as part of a hotspot of 3 or more reports.",
+    hotLegend: "Reported hotspot (approx.)", hotTip: (n: number) => `${n} reports in this area (approximate, about 150 m)`,
+    passesHot: (n: number) => (n === 1 ? "Passes 1 reported hotspot" : `Passes ${n} reported hotspots`),
     close: "Close", stop: "Bus stop", ward: "Ward", township: "Township",
     help_: { police: "police", hospital: "hospital", clinic: "clinic", pharmacy: "pharmacy" } as Record<string, string>,
     sosTitle: "You’re not alone.", sosNote: "SOS is simulated in this prototype. It does not contact anyone or call emergency services.",
@@ -122,6 +128,11 @@ const T = {
     commentPlaceholder: "အခြေအနေသစ် ထည့်ပါ (အမည်၊ ဖုန်းနံပါတ်၊ လိပ်စာအတိ မထည့်ပါနှင့်)", commentPost: "ပို့မည်", commentFlag: "တိုင်ကြားမည်", commentYours: "သင့်မှတ်ချက်",
     commentNote: "မည်သူ၏ အမည်၊ ဖုန်းနံပါတ် သို့မဟုတ် လိပ်စာအတိကိုမျှ မထည့်ပါနှင့်။ လူ ၂ ဦး တိုင်ကြားသော မှတ်ချက်ကို ဖျောက်ထားမည်။",
     commentDone: "အမည်မဖော်ဘဲ ပို့ပြီးပါပြီ ✓", commentPersonal: "ဖုန်း သို့မဟုတ် မှတ်ပုံတင်နံပါတ် ပါနေပုံရသည်။ ဖယ်ရှားပြီးမှ ပို့ပါ။",
+    spotZoom: "ချဲ့ပြီးပါပြီ။ ဖြစ်ခဲ့သည့်နေရာကို ယခု နှိပ်ပါ။",
+    spotLabel: "အတိအကျ ဘယ်နေရာလဲ? (မဖြစ်မနေ မဟုတ်)", spotMap: "မြေပုံတွင် မှတ်မည်", spotMe: "ကျွန်ုပ်၏တည်နေရာ", spotRemove: "ဖယ်မည်",
+    spotSet: "နေရာ မှတ်ပြီး (မီတာ ၁၅၀ ခန့်အထိ ချိန်ညှိထားသည်)", spotNote: "ခန့်မှန်းနေရာကိုသာ သိမ်းသည်၊ တိကျသောနေရာကို မသိမ်းပါ။ အစီရင်ခံချက် ၃ ခုနှင့်အထက် စုမိမှသာ မြေပုံတွင် ပြသည်။",
+    hotLegend: "အစီရင်ခံချက်များသောနေရာ (ခန့်မှန်း)", hotTip: (n: number) => `ဤဧရိယာတွင် အစီရင်ခံချက် ${n} ခု (ခန့်မှန်း၊ မီတာ ၁၅၀ ခန့်)`,
+    passesHot: (n: number) => `အစီရင်ခံချက်များသောနေရာ ${n} ခုကို ဖြတ်သွားသည်`,
     close: "ပိတ်မည်", stop: "မှတ်တိုင်", ward: "ရပ်ကွက်", township: "မြို့နယ်",
     help_: { police: "ရဲ", hospital: "ဆေးရုံ", clinic: "ဆေးခန်း", pharmacy: "ဆေးဆိုင်" } as Record<string, string>,
     sosTitle: "သင်တစ်ယောက်တည်း မဟုတ်ပါ။", sosNote: "ဤစမ်းသပ်ဗားရှင်းတွင် SOS သည် စမ်းသပ်ချက်သာ ဖြစ်သည်။ မည်သူ့ကိုမျှ ဆက်သွယ်မည် မဟုတ်ပါ။",
@@ -204,7 +215,7 @@ export default function Home() {
   const [fit, setFit] = useState<{ key: number; bounds: [number, number][] } | null>(null);
   const [composer, setComposer] = useState(false);
   const [sos, setSos] = useState(false);
-  const [form, setForm] = useState<{ zone: string; category: Category | null; time: string }>({ zone: "demo-a", category: null, time: "evening" });
+  const [form, setForm] = useState<{ zone: string; category: Category | null; time: string; spot: LatLng | null }>({ zone: "demo-a", category: null, time: "evening", spot: null });
   const [shared, setShared] = useState(false);
   const [remoteComments, setRemoteComments] = useState<Comment[]>([]);
   const [localComments, setLocalComments] = useState<Comment[]>([]);
@@ -216,7 +227,7 @@ export default function Home() {
   // route planner
   const [from, setFrom] = useState<Place | null>(null);
   const [to, setTo] = useState<Place | null>(null);
-  const [picking, setPicking] = useState<"from" | "to" | null>(null);
+  const [picking, setPicking] = useState<"from" | "to" | "report" | null>(null);
   const [rawRoutes, setRawRoutes] = useState<{ coords: number[][]; distance: number }[]>([]);
   const [routeState, setRouteState] = useState<"idle" | "loading" | "error">("idle");
   const detailRef = useRef<HTMLElement>(null);
@@ -231,7 +242,7 @@ export default function Home() {
 
   async function loadRemote() {
     try {
-      const { data, error } = await createClient().from("reports_public").select("id, zone_id, category, time_of_day, created_at, verified").order("created_at", { ascending: false }).limit(1000);
+      const { data, error } = await createClient().from("reports_public").select("*").order("created_at", { ascending: false }).limit(1000);
       if (error) throw error;
       setRemoteReports((data ?? []).map((d) => ({ ...d, device_id: "shared-" + d.id }) as StoredReport));
       setDb("live");
@@ -339,8 +350,18 @@ export default function Home() {
     );
   }
 
-  function onMapClick(p: LatLng) {
+  function setReportSpot(p: LatLng) {
+    const z = zoneAt(p.lng, p.lat);
+    if (!z) { setLocMsg(t.outside); return; }
+    setForm((f) => ({ ...f, zone: z.id, spot: snapToCell(p.lat, p.lng) }));
+  }
+  function onMapClick(p: LatLng, zoom: number) {
     if (!picking) return;
+    if (picking === "report") {
+      // zoomed out, one tap covers hundreds of metres: zoom in first, then take the second tap
+      if (zoom < 15) { const d = 0.004; setFit({ key: Date.now(), bounds: [[p.lat - d, p.lng - d], [p.lat + d, p.lng + d]] }); setLocMsg(t.spotZoom); return; }
+      setLocMsg(null); setReportSpot(p); setPicking(null); setComposer(true); return;
+    }
     const which = picking;
     const z = zoneAt(p.lng, p.lat);
     const area = z ? `${z.name}${z.level === "ward" ? ", " + z.township : ""}` : `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`;
@@ -372,29 +393,37 @@ export default function Home() {
   }
 
   // score routes live, so new reports change them
+  const spots = useMemo<Hotspot[]>(() => hotspots(reports.filter((r) => !zoneById.get(r.zone_id)?.is_demo), now), [reports, now]);
   const routeOptions = useMemo<RouteOption[]>(() => {
     const scored = rawRoutes.map((r, i) => {
       const sc = scoreRoute(r.coords, zoneAt, (z) => scores[z.id]?.score ?? null);
-      return { id: "r" + i, coords: r.coords, distance: r.distance, minutes: Math.round(r.distance / 80), score: sc.score ?? 0, weakest: sc.weakest, weakestScore: sc.weakestScore };
+      // each reported hotspot the route passes within 120 m takes 5 points off, up to 20
+      const hot = hotspotsOnRoute(r.coords, spots).length;
+      return { id: "r" + i, coords: r.coords, distance: r.distance, minutes: Math.round(r.distance / 80), score: Math.max(0, (sc.score ?? 0) - Math.min(20, 5 * hot)), weakest: sc.weakest, weakestScore: sc.weakestScore, hot };
     });
     if (!scored.length) return [];
     const shortest = scored.reduce((a, b) => (b.distance < a.distance ? b : a));
     const safest = scored.reduce((a, b) => (b.score > a.score ? b : a));
     return safest === shortest || safest.score - shortest.score < 2 ? [shortest] : [safest, shortest];
-  }, [rawRoutes, scores]);
+  }, [rawRoutes, scores, spots]);
   const mapRoutes = routeOptions.map((r, i) => ({ id: r.id, coords: r.coords, best: i === 0 }));
 
   const visibleReports = reports.filter((r) => scores[r.zone_id]?.reportCount >= 3).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
 
   function openComposer(zoneId?: string) {
-    setForm((f) => ({ ...f, zone: zoneId ?? selected?.id ?? f.zone, category: null }));
+    setForm((f) => ({ ...f, zone: zoneId ?? selected?.id ?? f.zone, category: null, spot: null }));
     setComposer(true);
   }
   async function submitReport() {
     if (!form.category) return;
-    const row = { zone_id: form.zone, category: form.category, time_of_day: form.time, device_id: deviceId };
+    const row = { zone_id: form.zone, category: form.category, time_of_day: form.time, device_id: deviceId, cell_lat: form.spot?.lat ?? null, cell_lng: form.spot?.lng ?? null };
     let saved = false;
-    if (db === "live") { const { error } = await createClient().from("reports").insert(row); if (!error) { saved = true; await loadRemote(); } }
+    if (db === "live") {
+      let { error } = await createClient().from("reports").insert(row);
+      // older database without the location columns: save the report without them
+      if (error && form.spot) ({ error } = await createClient().from("reports").insert({ zone_id: row.zone_id, category: row.category, time_of_day: row.time_of_day, device_id: row.device_id }));
+      if (!error) { saved = true; await loadRemote(); }
+    }
     if (!saved) setLocalReports((c) => [{ ...row, id: "local-" + Date.now(), created_at: new Date().toISOString() }, ...c]);
     setNow(new Date());
     const z = zoneById.get(form.zone); if (z) select(z);
@@ -457,9 +486,9 @@ export default function Home() {
           {locMsg && <p className="loc-msg" role="status">{locMsg}</p>}
           <LeafletMap zones={mapZones} townships={townships} colours={colours} selectedId={selectedId} theme={theme}
             picking={!!picking} onMapClick={onMapClick} onZoneClick={onZoneClick}
-            routes={mapRoutes} start={from} end={to} me={me} fit={fit} />
+            routes={mapRoutes} start={from} end={to} me={me} fit={fit} hotspots={spots} hotspotLabel={t.hotTip} />
           <div className="map-foot">
-            <div className="legend"><span><i className="dot safe" />{t.lower}</span><span><i className="dot caution" />{t.care}</span><span><i className="dot unsafe" />{t.higher}</span></div>
+            <div className="legend"><span><i className="dot safe" />{t.lower}</span><span><i className="dot caution" />{t.care}</span><span><i className="dot unsafe" />{t.higher}</span><span><i className="dot hot" />{t.hotLegend}</span></div>
           </div>
         </section>
 
@@ -495,6 +524,7 @@ export default function Home() {
                     <div className="route-text">
                       <b>{routeOptions.length === 1 ? t.shortest : i === 0 ? t.lowerRisk : t.shortest}{i === 0 && routeOptions.length > 1 && <span className="tag">{t.suggested}</span>}</b>
                       <small>{(r.distance / 1000).toFixed(1)} km · {r.minutes} {t.min}</small>
+                      {r.hot > 0 && <small className="warn-text">{t.passesHot(r.hot)}</small>}
                       {r.weakest && <small>{t.weakest}: {zName(r.weakest)}{r.weakest.level === "ward" ? ", " + tName(r.weakest) : ""} ({Math.round(r.weakestScore)})</small>}
                     </div>
                     <div className={"route-score " + colourClass[scoreColour(r.score)]}><b>{Math.round(r.score)}</b><small>{t.routeScore}</small></div>
@@ -603,11 +633,23 @@ export default function Home() {
           <section className="sheet" role="dialog" aria-modal="true" aria-labelledby="form-title">
             <div className="sheet-head"><h2 id="form-title">{t.formTitle}</h2><button className="icon-btn" type="button" onClick={() => setComposer(false)} aria-label={t.close}><Icon name="close" /></button></div>
             <label className="field">{t.formZone}
-              <select value={form.zone} onChange={(e) => setForm({ ...form, zone: e.target.value })}>
+              <select value={form.zone} onChange={(e) => setForm({ ...form, zone: e.target.value, spot: null })}>
                 <optgroup label={t.demo}>{demoZones.map((z) => <option key={z.id} value={z.id}>{zName(z)}</option>)}</optgroup>
                 {groups.map(([tw, zs]) => <optgroup key={tw} label={tw}>{zs.map((z) => <option key={z.id} value={z.id}>{z.level === "township" ? tw : zName(z)}</option>)}</optgroup>)}
               </select>
             </label>
+            <div className="field spot">
+              <span>{t.spotLabel}</span>
+              {form.spot ? (
+                <p className="spot-set"><Icon name="pin" />{t.spotSet}<button type="button" className="link-btn" onClick={() => setForm({ ...form, spot: null })}>{t.spotRemove}</button></p>
+              ) : (
+                <div className="spot-actions">
+                  <button type="button" className="chip" onClick={() => { setComposer(false); setPicking("report"); window.scrollTo({ top: 0, behavior: "smooth" }); }}><Icon name="pin" />{t.spotMap}</button>
+                  <button type="button" className="chip" onClick={() => locate((p) => setReportSpot(p))}><Icon name="locate" />{t.spotMe}</button>
+                </div>
+              )}
+              <small className="muted">{t.spotNote}</small>
+            </div>
             <fieldset className="field"><legend>{t.formWhat}</legend>
               <div className="choices">{(Object.keys(categoryWords) as Category[]).map((c) => <button key={c} type="button" aria-pressed={form.category === c} className={form.category === c ? "on" : ""} onClick={() => setForm({ ...form, category: c })}>{categoryWords[c][lang]}</button>)}</div>
             </fieldset>
