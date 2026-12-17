@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import zonesData from "@/data/zones.json";
 import sampleData from "@/data/sample-reports.json";
@@ -97,7 +97,9 @@ const T = {
     help_: { police: "police", hospital: "hospital", clinic: "clinic", pharmacy: "pharmacy" } as Record<string, string>,
     route: "Compare walking routes", from: "From", to: "To", tapMap: "Tap the map", tapping: "Now tap the map…", useMe: "Use my location",
     setFrom: "Set as start", setTo: "Set as destination", findRoutes: "Find routes", finding: "Finding routes…", clear: "Clear",
-    demoTrip: "Demo trip: Hledan → Hlaing", min: "min walk", routeScore: "score", weakest: "Lowest-scoring area on the way", suggested: "Suggested",
+    demoTrip: "Demo trip: Hledan → Hlaing",
+    whereTo: "Where are you walking to?", plannerHint: "Tap the pin to choose a spot on the map, or search above and tap A or B on a result.", notSet: "Not set",
+    areaTab: "Area", expand: "Show more", collapse: "Show the map", cancel: "Cancel", routeHere: "Route to here", min: "min walk", routeScore: "score", weakest: "Lowest-scoring area on the way", suggested: "Suggested",
     shortest: "Shortest", lowerRisk: "Lower reported risk", sameRoute: "The shortest route is also the lowest-risk option found.",
     routeFail: "Couldn’t get routes right now. Check the connection and try again.",
     routeNote: "Walking routes come from routing.openstreetmap.de, which receives the two points (not stored by Sate Cha). They follow public paths only, so they go around roads marked private or no entry on OpenStreetMap, such as gated compounds and campuses. Route scores average the areas you pass, weighted by distance. They are estimates, not a guarantee of safety.",
@@ -137,7 +139,9 @@ const T = {
     help_: { police: "ရဲ", hospital: "ဆေးရုံ", clinic: "ဆေးခန်း", pharmacy: "ဆေးဆိုင်" } as Record<string, string>,
     route: "လမ်းလျှောက်လမ်းကြောင်း နှိုင်းယှဉ်ရန်", from: "မှ", to: "သို့", tapMap: "မြေပုံကို နှိပ်ပါ", tapping: "မြေပုံကို ယခု နှိပ်ပါ…", useMe: "ကျွန်ုပ်၏တည်နေရာ",
     setFrom: "စမှတ်အဖြစ် သတ်မှတ်", setTo: "ဆုံးမှတ်အဖြစ် သတ်မှတ်", findRoutes: "လမ်းကြောင်း ရှာမည်", finding: "ရှာနေသည်…", clear: "ရှင်းမည်",
-    demoTrip: "နမူနာခရီး - လှည်းတန်း → လှိုင်", min: "မိနစ်", routeScore: "အမှတ်", weakest: "လမ်းတစ်လျှောက် အမှတ်အနိမ့်ဆုံးနေရာ", suggested: "အကြံပြု",
+    demoTrip: "နမူနာခရီး - လှည်းတန်း → လှိုင်",
+    whereTo: "ဘယ်ကို လမ်းလျှောက်သွားမလဲ?", plannerHint: "မြေပုံပေါ်တွင် နေရာရွေးရန် ပင်ကို နှိပ်ပါ၊ သို့မဟုတ် အပေါ်တွင် ရှာပြီး A သို့မဟုတ် B ကို နှိပ်ပါ။", notSet: "မရွေးရသေး",
+    areaTab: "နေရာ", expand: "ပိုပြရန်", collapse: "မြေပုံပြရန်", cancel: "မလုပ်တော့ပါ", routeHere: "ဤနေရာသို့ လမ်းကြောင်း", min: "မိနစ်", routeScore: "အမှတ်", weakest: "လမ်းတစ်လျှောက် အမှတ်အနိမ့်ဆုံးနေရာ", suggested: "အကြံပြု",
     shortest: "အတိုဆုံး", lowerRisk: "အန္တရာယ် နည်းသည်ဟု အစီရင်ခံ", sameRoute: "အတိုဆုံးလမ်းကြောင်းသည် အန္တရာယ်အနည်းဆုံး လမ်းကြောင်းလည်း ဖြစ်သည်။",
     routeFail: "လမ်းကြောင်း မရရှိပါ။ အင်တာနက်ကို စစ်ပြီး ထပ်ကြိုးစားပါ။",
     routeNote: "လမ်းကြောင်းများကို routing.openstreetmap.de မှ ရယူသည် (Sate Cha က မသိမ်းပါ)။ ဝင်ခွင့်မရှိသော လမ်းများ (ဥပမာ ဝင်းအတွင်းလမ်း) ကို ရှောင်သည်။ အမှတ်သည် ခန့်မှန်းချက်သာ ဖြစ်ပြီး လုံခြုံမှုကို အာမမခံပါ။",
@@ -191,6 +195,7 @@ function Icon({ name }: { name: string }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24"><path d={paths[name]} /></svg>;
 }
 
+type Tab = "area" | "route" | "reports";
 type Result = { key: string; label: string; sub: string; kind: "township" | "ward" | "stop"; zone: Zone; point: LatLng };
 
 // ---------- page
@@ -223,6 +228,8 @@ export default function Home() {
   const [commentMsg, setCommentMsg] = useState<string | null>(null);
   const [commentsDb, setCommentsDb] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>("area");
+  const [sheet, setSheet] = useState<"peek" | "open">("peek");
 
   // route planner
   const [from, setFrom] = useState<Place | null>(null);
@@ -230,8 +237,6 @@ export default function Home() {
   const [picking, setPicking] = useState<"from" | "to" | "report" | null>(null);
   const [rawRoutes, setRawRoutes] = useState<{ coords: number[][]; distance: number }[]>([]);
   const [routeState, setRouteState] = useState<"idle" | "loading" | "error">("idle");
-  const detailRef = useRef<HTMLElement>(null);
-  const routeRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let id = window.localStorage.getItem("satecha-device");
@@ -287,14 +292,14 @@ export default function Home() {
   const zName = (z: Zone) => (my && z.name_mm ? z.name_mm : z.name);
   const tName = (z: Zone) => (my && z.township_mm ? z.township_mm : z.township ?? "");
   const status = (c: Colour) => (c === "green" ? t.lower : c === "yellow" ? t.care : c === "red" ? t.higher : t.nodata);
-  const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 
   function fitZone(z: Zone) { if (z.polygon.length) setFit({ key: Date.now(), bounds: z.polygon.flat().map(([lon, lat]) => [lat, lon]) }); }
-  function select(z: Zone, opts: { fit?: boolean; scroll?: boolean } = {}) {
+  function select(z: Zone, opts: { fit?: boolean } = {}) {
     setSelectedId(z.id);
     setQuery("");
+    setTab("area");
+    setSheet("open");
     if (opts.fit) fitZone(z);
-    if (opts.scroll && narrow()) window.setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   }
 
   // search over townships, wards and bus stops, in English or Burmese
@@ -325,7 +330,7 @@ export default function Home() {
       if (r.zone.level === "township") setSelectedId(r.zone.id); else setSelectedId(null);
       setQuery(""); return;
     }
-    select(r.zone, { fit: true, scroll: true });
+    select(r.zone, { fit: true });
   }
   function resultToRoute(r: Result, which: "from" | "to") {
     const place = { ...r.point, label: r.label };
@@ -343,7 +348,7 @@ export default function Home() {
         const z = zoneAt(p.lng, p.lat);
         if (!z) { setLocMsg(t.outside); return; }
         setMe(p); setLocMsg(null);
-        if (then) then(p); else select(z, { fit: true, scroll: true });
+        if (then) then(p); else select(z, { fit: true });
       },
       () => setLocMsg(t.locateFail),
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
@@ -376,7 +381,7 @@ export default function Home() {
     });
   }
   function onZoneClick(id: string) {
-    const z = zoneById.get(id); if (z) select(z, { scroll: true });
+    const z = zoneById.get(id); if (z) select(z);
   }
 
   async function runRoutes(a = from, b = to) {
@@ -387,6 +392,7 @@ export default function Home() {
       const found = await findRoutes(a, b, good);
       setRawRoutes(found);
       setRouteState("idle");
+      setTab("route");
       const pts = found.flatMap((r) => r.coords).map(([lon, lat]) => [lat, lon] as [number, number]);
       if (pts.length) setFit({ key: Date.now(), bounds: pts });
     } catch { setRouteState("error"); setRawRoutes([]); }
@@ -443,190 +449,212 @@ export default function Home() {
   const helpItems = help ? (Object.keys(help) as (keyof typeof help)[]).filter((k) => help[k] > 0) : [];
   const helpWord = (k: string, n: number) => (my ? t.help_[k] : k === "pharmacy" ? (n > 1 ? "pharmacies" : "pharmacy") : k === "police" ? "police" : t.help_[k] + (n > 1 ? "s" : ""));
 
+  const goTab = (next: Tab) => { setTab(next); setSheet("open"); };
+  const syncLabel = db === "live" ? t.live : db === "connecting" ? t.connecting : t.offline;
+
   return (
-    <main className={"app " + theme} lang={my ? "my" : "en"}>
-      <header className="topbar">
-        <a className="brand" href="#top"><span className="brand-mark">✦</span>SATE CHA</a>
-        <div className="top-actions">
-          <button className="assistant-header-button" type="button" onClick={() => setAssistantOpen(true)}><Icon name="chat" />Ask Sate Cha</button>
-          <button className="chip" type="button" onClick={() => setLang(my ? "en" : "my")} aria-label="Switch language">{my ? "EN" : "မြန်မာ"}</button>
-          <button className="chip" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light" : "Dark"}</button>
-          <button className="sos-chip" type="button" onClick={() => setSos("menu")}><Icon name="shield" />{t.sos}</button>
-        </div>
-      </header>
-
-      <p className="tagline" id="top">{t.tagline}</p>
-
-      <div className="search">
-        <Icon name="search" />
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search} />
-        {results.length > 0 && (
-          <ul className="results">
-            {results.map((r) => (
-              <li key={r.key}>
-                <button type="button" className="result-main" onClick={() => pickResult(r)}>
-                  <span className={"dot " + colourClass[scores[r.zone.id].colour]} />
-                  <span><b>{r.label}</b><small>{r.sub}</small></span>
-                </button>
-                <span className="result-route">
-                  <button type="button" className="mini" onClick={() => resultToRoute(r, "from")} aria-label={`${t.setFrom}: ${r.label}`}>A</button>
-                  <button type="button" className="mini" onClick={() => resultToRoute(r, "to")} aria-label={`${t.setTo}: ${r.label}`}>B</button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+    <main className={"app " + theme + " sheet-" + sheet} lang={my ? "my" : "en"}>
+      <div className="map-stage">
+        <LeafletMap zones={mapZones} townships={townships} colours={colours} selectedId={selectedId} theme={theme}
+          picking={!!picking} onMapClick={onMapClick} onZoneClick={onZoneClick}
+          routes={mapRoutes} start={from} end={to} me={me} fit={fit} hotspots={spots} hotspotLabel={t.hotTip} />
       </div>
 
-      <div className="layout">
-        <section className="map-card" aria-label={t.map}>
-          <div className="map-top">
-            {picking ? <span className="hint strong">{t.tapping}</span> : <span className="hint">{my ? "ရပ်ကွက်ကို နှိပ်၍ အသေးစိတ်ကြည့်ပါ" : "Tap a ward for details"}</span>}
-            <button className="chip" type="button" onClick={() => locate()}><Icon name="locate" />{t.locate}</button>
-          </div>
-          {locMsg && <p className="loc-msg" role="status">{locMsg}</p>}
-          <LeafletMap zones={mapZones} townships={townships} colours={colours} selectedId={selectedId} theme={theme}
-            picking={!!picking} onMapClick={onMapClick} onZoneClick={onZoneClick}
-            routes={mapRoutes} start={from} end={to} me={me} fit={fit} hotspots={spots} hotspotLabel={t.hotTip} />
-          <div className="map-foot">
-            <div className="legend"><span><i className="dot safe" />{t.lower}</span><span><i className="dot caution" />{t.care}</span><span><i className="dot unsafe" />{t.higher}</span><span><i className="dot hot" />{t.hotLegend}</span></div>
-          </div>
-        </section>
+      {(picking || locMsg) && (
+        <p className="map-toast" role="status">{locMsg ?? t.tapping}{picking && <button type="button" className="link-btn" onClick={() => setPicking(null)}>{t.cancel}</button>}</p>
+      )}
 
-        <aside className="side">
-          <section className="card trip" id="route" ref={routeRef}>
-            <h2>{t.route}</h2>
-            <div className="od">
-              {(["from", "to"] as const).map((w) => {
-                const place = w === "from" ? from : to;
-                return (
-                  <div key={w} className={"od-row" + (picking === w ? " active" : "")}>
-                    <span className={"od-pin " + (w === "from" ? "start" : "end")}>{w === "from" ? "A" : "B"}</span>
-                    <div className="od-text"><small>{w === "from" ? t.from : t.to}</small><b>{place ? place.label : "—"}</b></div>
-                    <button type="button" className="chip" onClick={() => { setPicking(picking === w ? null : w); if (narrow()) window.scrollTo({ top: 0, behavior: "smooth" }); }}><Icon name="pin" />{t.tapMap}</button>
-                    {w === "from" && <button type="button" className="chip icon-only" aria-label={t.useMe} onClick={() => locate((p) => { setFrom({ ...p, label: t.useMe }); setRawRoutes([]); })}><Icon name="locate" /></button>}
-                  </div>
-                );
-              })}
-            </div>
-            {[from, to].map((pl, i) => pl?.snapGap && pl.snapGap > 60 ? <p key={i} className="warn-text small">{my ? `${i ? "B" : "A"} သည် အနီးဆုံး လမ်းလျှောက်လမ်းမှ မီတာ ${Math.round(pl.snapGap)} ဝေးသည်။ လမ်းကြောင်းကို ထိုလမ်းမှ စတွက်သည်။` : `${i ? "B" : "A"} is ${Math.round(pl.snapGap)} m from the nearest public path, so the route ${i ? "ends" : "starts"} there.`}</p> : null)}
-            <p className="muted small">{my ? "အပေါ်တွင် ရှာပြီး A သို့မဟုတ် B ကိုလည်း နှိပ်နိုင်သည်။" : "You can also search above and tap A or B on a result."}</p>
-            <div className="trip-actions">
-              <button className="primary" type="button" disabled={!from || !to || routeState === "loading"} onClick={() => runRoutes()}><Icon name="route" />{routeState === "loading" ? t.finding : t.findRoutes}</button>
-              {(from || to) && <button className="secondary" type="button" onClick={() => { setFrom(null); setTo(null); setRawRoutes([]); setPicking(null); }}>{t.clear}</button>}
-            </div>
-            {!from && !to && <button className="chip" type="button" onClick={() => { setFrom(DEMO_TRIP[0]); setTo(DEMO_TRIP[1]); runRoutes(DEMO_TRIP[0], DEMO_TRIP[1]); }}>{t.demoTrip}</button>}
-            {routeState === "error" && <p className="error" role="alert">{t.routeFail}</p>}
-            {routeOptions.length > 0 && (
-              <ul className="route-list">
-                {routeOptions.map((r, i) => (
-                  <li key={r.id} className={i === 0 ? "best" : "alt"}>
-                    <span className="route-swatch" />
-                    <div className="route-text">
-                      <b>{routeOptions.length === 1 ? t.shortest : i === 0 ? t.lowerRisk : t.shortest}{i === 0 && routeOptions.length > 1 && <span className="tag">{t.suggested}</span>}</b>
-                      <small>{(r.distance / 1000).toFixed(1)} km · {r.minutes} {t.min}</small>
-                      {r.hot > 0 && <small className="warn-text">{t.passesHot(r.hot)}</small>}
-                      {r.weakest && <small>{t.weakest}: {zName(r.weakest)}{r.weakest.level === "ward" ? ", " + tName(r.weakest) : ""} ({Math.round(r.weakestScore)})</small>}
-                    </div>
-                    <div className={"route-score " + colourClass[scoreColour(r.score)]}><b>{Math.round(r.score)}</b><small>{t.routeScore}</small></div>
+      <div className="map-legend" aria-label="Legend">
+        <span><i className="dot safe" />{t.lower}</span><span><i className="dot caution" />{t.care}</span><span><i className="dot unsafe" />{t.higher}</span><span><i className="dot nodata" />{t.nodata}</span><span><i className="dot hot" />{t.hotLegend}</span>
+      </div>
+
+      <div className="top-actions">
+        <button className="chip" type="button" onClick={() => locate()}><Icon name="locate" />{t.locate}</button>
+        <button className="assistant-header-button" type="button" onClick={() => setAssistantOpen(true)}><Icon name="chat" />Ask Sate Cha</button>
+        <button className="chip" type="button" onClick={() => setLang(my ? "en" : "my")} aria-label="Switch language">{my ? "EN" : "မြန်မာ"}</button>
+        <button className="chip" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light" : "Dark"}</button>
+        <span className={"chip sync " + db}><i />{syncLabel}</span>
+        <button className="sos-chip" type="button" onClick={() => setSos("menu")}><Icon name="shield" />{t.sos}<small>{t.simulated}</small></button>
+      </div>
+
+      <div className="side-col">
+        <header className="side-head" id="top">
+          <a className="brand" href="#top"><span className="brand-mark">✦</span><span className="brand-name">SATE CHA</span></a>
+          <div className="search">
+            <Icon name="search" />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search} />
+            {results.length > 0 && (
+              <ul className="results">
+                {results.map((r) => (
+                  <li key={r.key}>
+                    <button type="button" className="result-main" onClick={() => pickResult(r)}>
+                      <span className={"dot " + colourClass[scores[r.zone.id].colour]} />
+                      <span><b>{r.label}</b><small>{r.sub}</small></span>
+                    </button>
+                    <span className="result-route">
+                      <button type="button" className="mini" onClick={() => { resultToRoute(r, "from"); goTab("route"); }} aria-label={`${t.setFrom}: ${r.label}`}>A</button>
+                      <button type="button" className="mini" onClick={() => { resultToRoute(r, "to"); goTab("route"); }} aria-label={`${t.setTo}: ${r.label}`}>B</button>
+                    </span>
                   </li>
                 ))}
               </ul>
             )}
-            {routeOptions.length === 1 && <p className="muted small">{t.sameRoute}</p>}
-            <p className="muted small">{t.routeNote}</p>
-          </section>
+          </div>
+        </header>
 
-          <section className="card detail" ref={detailRef} aria-live="polite">
-            {!selected || !s ? (
-              <div className="detail-empty">
-                <h2>{t.pick}</h2>
-                <p className="muted">{t.pickBody}</p>
-                <p className="small muted">{t.tryDemo}</p>
-                <div className="demo-row">{demoZones.map((z) => <button key={z.id} type="button" className="chip" onClick={() => select(z)}><i className={"dot " + colourClass[scores[z.id].colour]} />{zName(z)}</button>)}</div>
-              </div>
-            ) : (
-              <>
-                <div className="detail-head">
-                  <div className={"score " + colourClass[s.colour]}><b>{s.score == null ? "–" : Math.round(s.score)}</b></div>
-                  <div className="detail-title">
-                    <h2>{zName(selected)}{selected.is_demo && <span className="tag">{t.demo}</span>}</h2>
-                    <p className="muted small">{selected.level === "ward" ? tName(selected) : selected.level === "township" ? t.wholeTownship : t.demoSub}</p>
-                    <p className={"status " + colourClass[s.colour]}><i className={"dot " + colourClass[s.colour]} />{status(s.colour)}</p>
+        <section className="panel" aria-label={tab === "area" ? t.areaTab : tab === "route" ? t.routeTab : t.alertsTab}>
+          <button type="button" className="grab" onClick={() => setSheet(sheet === "open" ? "peek" : "open")} aria-label={sheet === "open" ? t.collapse : t.expand} aria-expanded={sheet === "open"}><span /></button>
+          <div className="panel-tabs" role="tablist">
+            {(["area", "route", "reports"] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+                {k === "area" ? t.areaTab : k === "route" ? t.routeTab : t.alertsTab}
+              </button>
+            ))}
+          </div>
+
+          {tab === "area" && (
+            <div className="detail" aria-live="polite">
+              {!selected || !s ? (
+                <div className="detail-empty">
+                  <h2>{t.pick}</h2>
+                  <p className="muted">{t.pickBody}</p>
+                  <p className="small muted">{t.tryDemo}</p>
+                  <div className="demo-row">{demoZones.map((z) => <button key={z.id} type="button" className="chip" onClick={() => select(z, { fit: true })}><i className={"dot " + colourClass[scores[z.id].colour]} />{zName(z)}</button>)}</div>
+                  <p className="small muted tagline">{t.tagline}</p>
+                </div>
+              ) : (
+                <>
+                  <div className="detail-head">
+                    <div className={"score " + colourClass[s.colour]}><b>{s.score == null ? "–" : Math.round(s.score)}</b></div>
+                    <div className="detail-title">
+                      <p className="kicker">{selected.level === "ward" ? tName(selected) : selected.level === "township" ? t.township : t.demoSub}</p>
+                      <h2>{zName(selected)}{selected.is_demo && <span className="tag">{t.demo}</span>}</h2>
+                      <p className={"status " + colourClass[s.colour]}><i className={"dot " + colourClass[s.colour]} />{status(s.colour)}</p>
+                    </div>
+                    <button className="icon-btn" type="button" onClick={() => setSelectedId(null)} aria-label={t.close}><Icon name="close" /></button>
                   </div>
-                  <button className="icon-btn" type="button" onClick={() => setSelectedId(null)} aria-label={t.close}><Icon name="close" /></button>
-                </div>
-                {s.riskAlert && <div className="risk" role="alert"><Icon name="bell" />{t.riskAlert}</div>}
-                <h3>{t.why}</h3>
-                <ul className="reasons">
-                  {reasons(selected, lang).map((r) => <li key={r}>{r}</li>)}
-                  <li>{s.state === "reported" ? `${t.withReports} ${t.reportsWord(s.reportCount)} (−${s.penalty.toFixed(1)})` : t.conditionsOnly(s.reportCount)}</li>
-                </ul>
-                {helpItems.length > 0 && help && <><h3>{t.help}</h3><p className="help">{helpItems.map((k) => <span key={k}>{help[k]} {helpWord(k, help[k])}</span>)}</p></>}
-                <div className="actions">
-                  <button className="primary" type="button" onClick={() => openComposer(selected.id)}><Icon name="plus" />{t.report}</button>
-                  <button className="secondary" type="button" onClick={() => setSos("live")}><Icon name="pin" />{t.shareTrip} ({t.simulated})</button>
-                </div>
-                <h3>{t.comments}</h3>
-                {(() => {
-                  const list = allComments.filter((c) => c.zone_id === selected.id && !hiddenComments.includes(c.id));
-                  const open = s.reportCount >= 3;
-                  const shown = open ? list : list.filter((c) => c.mine);
-                  return (
-                    <>
-                      {!open && <p className="muted small">{t.commentsLocked}</p>}
-                      {open && shown.length === 0 && <p className="muted small">{t.commentsEmpty}</p>}
-                      <ul className="comment-list">
-                        {shown.map((c) => (
-                          <li key={c.id}>
-                            <p>{c.body}</p>
-                            <div className="comment-meta">
-                              <small>{timeAgo(c.created_at, now, lang)}{seedCommentIds.has(c.id) ? ` · ${t.demo}` : ""}{c.mine ? ` · ${t.commentYours}` : ""}</small>
-                              {!c.mine && <button type="button" className="link-btn" onClick={() => flagComment(c.id)}>{t.commentFlag}</button>}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                      <div className="comment-form">
-                        <textarea value={commentText} maxLength={280} rows={2} onChange={(e) => { setCommentText(e.target.value); setCommentMsg(null); }} placeholder={t.commentPlaceholder} aria-label={t.commentPlaceholder} />
-                        <button className="primary" type="button" disabled={commentText.trim().length < 3} onClick={() => postComment(selected.id)}>{t.commentPost}</button>
+                  <p className="muted small basis">{s.state === "reported" ? `${t.withReports} ${t.reportsWord(s.reportCount)} (−${s.penalty.toFixed(1)})` : t.conditionsOnly(s.reportCount)}{selected.level === "township" ? " " + t.wholeTownship : ""}</p>
+                  {s.riskAlert && <div className="risk" role="alert"><Icon name="bell" />{t.riskAlert}</div>}
+                  <h3>{t.why}</h3>
+                  <ul className="reasons">
+                    {reasons(selected, lang).map((r) => <li key={r}>{r}</li>)}
+                  </ul>
+                  {helpItems.length > 0 && help && <><h3>{t.help}</h3><p className="help">{helpItems.map((k) => <span key={k}>{help[k]} {helpWord(k, help[k])}</span>)}</p></>}
+                  <div className="actions">
+                    <button className="primary" type="button" onClick={() => openComposer(selected.id)}><Icon name="plus" />{t.report}</button>
+                    <button className="secondary" type="button" onClick={() => { const c = centroid(selected); setTo({ lng: c[0], lat: c[1], label: zName(selected) }); setRawRoutes([]); goTab("route"); }}><Icon name="route" />{t.routeHere}</button>
+                    <button className="secondary span" type="button" onClick={() => setSos("live")}><Icon name="pin" />{t.shareTrip}<span className="sim-tag">{t.simulated}</span></button>
+                  </div>
+                  <h3>{t.comments}</h3>
+                  {(() => {
+                    const list = allComments.filter((c) => c.zone_id === selected.id && !hiddenComments.includes(c.id));
+                    const open = s.reportCount >= 3;
+                    const shown = open ? list : list.filter((c) => c.mine);
+                    return (
+                      <>
+                        {!open && <p className="muted small">{t.commentsLocked}</p>}
+                        {open && shown.length === 0 && <p className="muted small">{t.commentsEmpty}</p>}
+                        <ul className="comment-list">
+                          {shown.map((c) => (
+                            <li key={c.id}>
+                              <p>{c.body}</p>
+                              <div className="comment-meta">
+                                <small>{timeAgo(c.created_at, now, lang)}{seedCommentIds.has(c.id) ? ` · ${t.demo}` : ""}{c.mine ? ` · ${t.commentYours}` : ""}</small>
+                                {!c.mine && <button type="button" className="link-btn" onClick={() => flagComment(c.id)}>{t.commentFlag}</button>}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                        <div className="comment-form">
+                          <textarea value={commentText} maxLength={280} rows={2} onChange={(e) => { setCommentText(e.target.value); setCommentMsg(null); }} placeholder={t.commentPlaceholder} aria-label={t.commentPlaceholder} />
+                          <button className="primary" type="button" disabled={commentText.trim().length < 3} onClick={() => postComment(selected.id)}>{t.commentPost}</button>
+                        </div>
+                        <p className="note"><Icon name="shield" />{t.commentNote}</p>
+                        {commentMsg && <p className="small muted" role="status">{commentMsg}</p>}
+                      </>
+                    );
+                  })()}
+                </>
+              )}
+              <details className="how"><summary>{t.how}</summary><p>{t.howBody}</p><p className="muted small">Map and tiles © OpenStreetMap contributors (ODbL) · Bus data: YBS-Data by thantthet (CC BY-SA 4.0) · Routes: FOSSGIS OSRM</p></details>
+            </div>
+          )}
+
+          {tab === "route" && (
+            <div className="trip" id="route">
+              <div className="planner-head">
+                <h2>{t.whereTo}</h2>
+                <div className="od">
+                  {(["from", "to"] as const).map((w) => {
+                    const place = w === "from" ? from : to;
+                    return (
+                      <div key={w} className={"od-row" + (picking === w ? " active" : "")}>
+                        <span className={"od-pin " + (w === "from" ? "start" : "end")}>{w === "from" ? "A" : "B"}</span>
+                        <div className="od-text"><small>{w === "from" ? t.from : t.to}</small><b>{place ? place.label : t.notSet}</b></div>
+                        <button type="button" className="chip icon-only" aria-label={`${t.tapMap}: ${w === "from" ? t.from : t.to}`} onClick={() => { const next = picking === w ? null : w; setPicking(next); if (next) setSheet("peek"); }}><Icon name="pin" /></button>
+                        {w === "from" && <button type="button" className="chip icon-only" aria-label={t.useMe} onClick={() => locate((p) => { setFrom({ ...p, label: t.useMe }); setRawRoutes([]); })}><Icon name="locate" /></button>}
                       </div>
-                      <p className="note"><Icon name="shield" />{t.commentNote}</p>
-                      {commentMsg && <p className="small muted" role="status">{commentMsg}</p>}
-                    </>
+                    );
+                  })}
+                </div>
+                {[from, to].map((pl, i) => pl?.snapGap && pl.snapGap > 60 ? <p key={i} className="warn-text small">{my ? `${i ? "B" : "A"} သည် အနီးဆုံး လမ်းလျှောက်လမ်းမှ မီတာ ${Math.round(pl.snapGap)} ဝေးသည်။ လမ်းကြောင်းကို ထိုလမ်းမှ စတွက်သည်။` : `${i ? "B" : "A"} is ${Math.round(pl.snapGap)} m from the nearest public path, so the route ${i ? "ends" : "starts"} there.`}</p> : null)}
+                <p className="muted small">{t.plannerHint}</p>
+                <div className="trip-actions">
+                  <button className="primary" type="button" disabled={!from || !to || routeState === "loading"} onClick={() => runRoutes()}><Icon name="route" />{routeState === "loading" ? t.finding : t.findRoutes}</button>
+                  {(from || to) && <button className="secondary" type="button" onClick={() => { setFrom(null); setTo(null); setRawRoutes([]); setPicking(null); }}>{t.clear}</button>}
+                </div>
+                {!from && !to && <button className="chip demo-trip" type="button" onClick={() => { setFrom(DEMO_TRIP[0]); setTo(DEMO_TRIP[1]); runRoutes(DEMO_TRIP[0], DEMO_TRIP[1]); }}>{t.demoTrip}</button>}
+              </div>
+              {routeState === "error" && <p className="error" role="alert">{t.routeFail}</p>}
+              {routeOptions.length > 0 && (
+                <ul className="route-list">
+                  {routeOptions.map((r, i) => (
+                    <li key={r.id} className={i === 0 ? "best" : "alt"}>
+                      <span className="route-swatch" />
+                      <div className="route-text">
+                        <b>{routeOptions.length === 1 ? t.shortest : i === 0 ? t.lowerRisk : t.shortest}{i === 0 && routeOptions.length > 1 && <span className="tag">{t.suggested}</span>}</b>
+                        <small>{r.minutes} {t.min} · {(r.distance / 1000).toFixed(1)} km</small>
+                        {r.hot > 0 && <small className="warn-text">{t.passesHot(r.hot)}</small>}
+                        {r.weakest && <small>{t.weakest}: {zName(r.weakest)}{r.weakest.level === "ward" ? ", " + tName(r.weakest) : ""} ({Math.round(r.weakestScore)})</small>}
+                      </div>
+                      <div className={"route-score " + colourClass[scoreColour(r.score)]}><b>{Math.round(r.score)}</b><small>{t.routeScore}</small></div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {routeOptions.length === 1 && <p className="muted small">{t.sameRoute}</p>}
+              {routeOptions.length > 0 && <button className="secondary" type="button" onClick={() => setSos("live")}><Icon name="pin" />{t.shareTrip}<span className="sim-tag">{t.simulated}</span></button>}
+              <p className="muted small">{t.routeNote}</p>
+            </div>
+          )}
+
+          {tab === "reports" && (
+            <div className="feed" id="reports">
+              <div className="feed-head"><h2>{t.alerts}</h2><span className={"sync " + db}><i />{syncLabel}</span></div>
+              {visibleReports.length === 0 && <p className="muted small">{t.alertsEmpty}</p>}
+              <ul className="feed-list">
+                {visibleReports.map((r) => {
+                  const z = zoneById.get(r.zone_id);
+                  return (
+                    <li key={r.id}><button type="button" onClick={() => z && select(z, { fit: true })}>
+                      <span className={"feed-icon " + (r.category === "verbal" ? "warm" : "hot")}><Icon name="bell" /></span>
+                      <span className="feed-text"><b>{categoryWords[r.category][lang]}</b><small>{z ? zName(z) + (z.level === "ward" ? ", " + tName(z) : "") : ""} · {t.times[r.time_of_day as keyof typeof t.times] ?? r.time_of_day} · {timeAgo(r.created_at, now, lang)}</small></span>
+                      {z?.is_demo && <span className="tag">{t.demo}</span>}
+                    </button></li>
                   );
-                })()}
-              </>
-            )}
-          </section>
-
-          <section className="card feed" id="reports">
-            <div className="feed-head"><h2>{t.alerts}</h2><span className={"sync " + db}><i />{db === "live" ? t.live : db === "connecting" ? t.connecting : t.offline}</span></div>
-            {visibleReports.length === 0 && <p className="muted small">{t.alertsEmpty}</p>}
-            <ul className="feed-list">
-              {visibleReports.map((r) => {
-                const z = zoneById.get(r.zone_id);
-                return (
-                  <li key={r.id}><button type="button" onClick={() => z && select(z, { fit: true, scroll: true })}>
-                    <span className={"feed-icon " + (r.category === "verbal" ? "warm" : "hot")}><Icon name="bell" /></span>
-                    <span className="feed-text"><b>{categoryWords[r.category][lang]}</b><small>{z ? zName(z) + (z.level === "ward" ? ", " + tName(z) : "") : ""} · {t.times[r.time_of_day as keyof typeof t.times] ?? r.time_of_day} · {timeAgo(r.created_at, now, lang)}</small></span>
-                    {z?.is_demo && <span className="tag">{t.demo}</span>}
-                  </button></li>
-                );
-              })}
-            </ul>
-          </section>
-
-          <details className="card how"><summary>{t.how}</summary><p>{t.howBody}</p><p className="muted small">Map and tiles © OpenStreetMap contributors (ODbL) · Bus data: YBS-Data by thantthet (CC BY-SA 4.0) · Routes: FOSSGIS OSRM</p></details>
-        </aside>
+                })}
+              </ul>
+            </div>
+          )}
+        </section>
       </div>
 
       <nav className="bottom-nav" aria-label="Main">
-        <a href="#top"><Icon name="pin" />{t.map}</a>
-        <a href="#route"><Icon name="route" />{t.routeTab}</a>
+        <button type="button" className={tab === "area" ? "on" : ""} onClick={() => { setTab("area"); setSheet(sheet === "open" && tab === "area" ? "peek" : "open"); }}><Icon name="pin" />{t.map}</button>
+        <button type="button" className={tab === "route" ? "on" : ""} onClick={() => goTab("route")}><Icon name="route" />{t.routeTab}</button>
         <button type="button" className="nav-report" onClick={() => openComposer()}><span><Icon name="plus" /></span>{t.reportTab}</button>
-        <a href="#reports"><Icon name="bell" />{t.alertsTab}</a>
-        <button type="button" onClick={() => setSos("menu")}><Icon name="shield" />{t.sos}</button>
+        <button type="button" className={tab === "reports" ? "on" : ""} onClick={() => goTab("reports")}><Icon name="bell" />{t.alertsTab}</button>
+        <button type="button" className="nav-sos" onClick={() => setSos("menu")}><Icon name="shield" />{t.sos}</button>
       </nav>
 
       {composer && (
@@ -645,7 +673,7 @@ export default function Home() {
                 <p className="spot-set"><Icon name="pin" />{t.spotSet}<button type="button" className="link-btn" onClick={() => setForm({ ...form, spot: null })}>{t.spotRemove}</button></p>
               ) : (
                 <div className="spot-actions">
-                  <button type="button" className="chip" onClick={() => { setComposer(false); setPicking("report"); window.scrollTo({ top: 0, behavior: "smooth" }); }}><Icon name="pin" />{t.spotMap}</button>
+                  <button type="button" className="chip" onClick={() => { setComposer(false); setPicking("report"); setSheet("peek"); }}><Icon name="pin" />{t.spotMap}</button>
                   <button type="button" className="chip" onClick={() => locate((p) => setReportSpot(p))}><Icon name="locate" />{t.spotMe}</button>
                 </div>
               )}
@@ -665,7 +693,6 @@ export default function Home() {
       )}
 
       {sos && <SafetySheet lang={lang} initial={sos} area={selected && !selected.is_demo ? zName(selected) : null} onClose={() => setSos(null)} />}
-      <button className="assistant-fab" type="button" onClick={() => setAssistantOpen(true)} aria-label="Open Sate Cha assistant"><Icon name="chat" /><span>Ask Sate Cha</span></button>
       <AssistantPanel
         open={assistantOpen}
         onClose={() => setAssistantOpen(false)}

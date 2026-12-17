@@ -34,6 +34,7 @@ Labels must match the UI: **Real**, **Simulated**, **Planned**.
 - [x] Comments on an area with "don't include names" note, phone/NRC-number block and a Report button (hidden after 2 reports)
 - [x] Compare walking routes: pick any A and B (tap map, search, or location); suggests the lower-reported-risk route; hotspots lower route scores
 - [x] Light/dark theme, mobile layout, Burmese text (machine-written, needs checking)
+- [x] Map-first layout (17 Dec, chosen from mockups 01 + 03): full-screen map; phone has a sliding bottom sheet with Area / Route / Reports and a bottom nav; desktop has a floating side panel with tabs. Route tab is the "Where are you walking to?" commute planner. Mockups in `mockups/` (not committed unless asked)
 
 ### Done (Simulated)
 
