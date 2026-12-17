@@ -8,7 +8,8 @@ import townshipData from "@/data/townships.json";
 import stopData from "@/data/stops.json";
 import { createClient, publicClient } from "@/lib/supabase/client";
 import { type Polygon } from "@/lib/geo";
-import { findRoutes, makeZoneLookup, nearestPath, scoreRoute, type LatLng } from "@/lib/routing";
+import { findRoutes, makeZoneLookup, nearestPath, scoreRoute, walkRoute, type LatLng, type RawRoute } from "@/lib/routing";
+import { planBus, type BusPlan, type BusRoute } from "@/lib/bus";
 import { hotspots, hotspotsOnRoute, snapToCell, type Hotspot } from "@/lib/hotspots";
 import SafetySheet, { EvidencePicker, type SafetyView } from "@/components/SafetySheet";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
@@ -39,7 +40,11 @@ type Stop = { id: string; name: string; name_mm: string; road: string; lat: numb
 type StoredReport = Report & { time_of_day: string; cell_lat?: number | null; cell_lng?: number | null };
 type Lang = "en" | "my";
 type Place = LatLng & { label: string; snapGap?: number; snapped?: LatLng };
-type RouteOption = { id: string; coords: number[][]; distance: number; minutes: number; score: number; weakest: Zone | null; weakestScore: number; hot: number };
+type RouteOption = { id: string; coords: number[][]; distance: number; minutes: number; score: number; weakest: Zone | null; weakestScore: number; hot: number; role: "lower" | "shortest" | "alt" };
+type RawBus = { plan: BusPlan; legs: RawRoute[] };
+type BusOption = { id: string; plan: BusPlan; legs: number[][][]; walkMetres: number; walkMinutes: number; rideMinutes: number; score: number; weakest: Zone | null; weakestScore: number; hot: number };
+// A walking route is "risky" when even the best one found scores below this, or passes a reported hotspot.
+const RISKY_BELOW = 40;
 
 const zones = zonesData.zones as Zone[];
 const zoneById = new Map(zones.map((z) => [z.id, z]));
@@ -102,6 +107,12 @@ const T = {
     whereTo: "Where are you walking to?", plannerHint: "Tap the pin to choose a spot on the map, or search above and tap A or B on a result.", notSet: "Not set",
     areaTab: "Area", expand: "Show more", collapse: "Show the map", cancel: "Cancel", routeHere: "Route to here", min: "min walk", routeScore: "score", weakest: "Lowest-scoring area on the way", suggested: "Suggested",
     shortest: "Shortest", lowerRisk: "Lower reported risk", sameRoute: "The shortest route is also the lowest-risk option found.",
+    riskyTitle: "Low scores on every route found. ", riskyBody: "The best walking route scores below 40 or passes a reported hotspot. Compare the other routes below, or take the bus for part of the trip.",
+    altRoute: (n: number) => `Other route ${n}`, walking: "walking",
+    busTitle: "Take the bus instead", busLoading: "Looking for a YBS bus…", busNone: "No single YBS bus line runs between stops near A and B.", busFail: "Couldn’t plan the walk to a bus stop right now.",
+    busLine: (n: string) => `YBS ${n}`, busStops: (a: string, b: string, n: number) => `Board at ${a}, get off at ${b} (${n} stops)`,
+    busTime: (w: number, r: number) => `${w} min walk + about ${r} min ride`, walkScore: "walk score", weakestWalk: "Lowest-scoring area you walk through",
+    busNote: "Bus lines and stops come from YBS-Data (2019), so check the bus still runs this way. Ride times are rough estimates with no waiting time. The score covers only the walking parts; the bus ride is not scored.",
     routeFail: "Couldn’t get routes right now. Check the connection and try again.",
     routeNote: "Walking routes come from routing.openstreetmap.de, which receives the two points (not stored by Sate Cha). They follow public paths only, so they go around roads marked private or no entry on OpenStreetMap, such as gated compounds and campuses. Route scores average the areas you pass, weighted by distance. They are estimates, not a guarantee of safety.",
   },
@@ -144,6 +155,12 @@ const T = {
     whereTo: "ဘယ်ကို လမ်းလျှောက်သွားမလဲ?", plannerHint: "မြေပုံပေါ်တွင် နေရာရွေးရန် ပင်ကို နှိပ်ပါ၊ သို့မဟုတ် အပေါ်တွင် ရှာပြီး A သို့မဟုတ် B ကို နှိပ်ပါ။", notSet: "မရွေးရသေး",
     areaTab: "နေရာ", expand: "ပိုပြရန်", collapse: "မြေပုံပြရန်", cancel: "မလုပ်တော့ပါ", routeHere: "ဤနေရာသို့ လမ်းကြောင်း", min: "မိနစ်", routeScore: "အမှတ်", weakest: "လမ်းတစ်လျှောက် အမှတ်အနိမ့်ဆုံးနေရာ", suggested: "အကြံပြု",
     shortest: "အတိုဆုံး", lowerRisk: "အန္တရာယ် နည်းသည်ဟု အစီရင်ခံ", sameRoute: "အတိုဆုံးလမ်းကြောင်းသည် အန္တရာယ်အနည်းဆုံး လမ်းကြောင်းလည်း ဖြစ်သည်။",
+    riskyTitle: "တွေ့ရှိသော လမ်းကြောင်းအားလုံး အမှတ်နိမ့်သည်။ ", riskyBody: "အကောင်းဆုံး လမ်းလျှောက်လမ်းကြောင်းသည် ၄၀ အောက် ရသည် သို့မဟုတ် အစီရင်ခံထားသော နေရာကို ဖြတ်သွားသည်။ အောက်ပါ အခြားလမ်းကြောင်းများကို နှိုင်းယှဉ်ပါ၊ သို့မဟုတ် ခရီးတစ်စိတ်တစ်ပိုင်းကို ဘတ်စ်ကားစီးပါ။",
+    altRoute: (n: number) => `အခြားလမ်းကြောင်း ${n}`, walking: "လမ်းလျှောက်",
+    busTitle: "ဘတ်စ်ကား စီးမည်", busLoading: "YBS ဘတ်စ်ကား ရှာနေသည်…", busNone: "A နှင့် B အနီးရှိ မှတ်တိုင်များကြား တိုက်ရိုက်သွားသော YBS ကားလိုင်း မရှိပါ။", busFail: "ဘတ်စ်ကားမှတ်တိုင်သို့ လမ်းလျှောက်လမ်းကြောင်း ယခု မရရှိပါ။",
+    busLine: (n: string) => `YBS ${n}`, busStops: (a: string, b: string, n: number) => `${a} တွင် တက်ပြီး ${b} တွင် ဆင်းပါ (မှတ်တိုင် ${n} ခု)`,
+    busTime: (w: number, r: number) => `လမ်းလျှောက် ${w} မိနစ် + ကားစီး ${r} မိနစ်ခန့်`, walkScore: "လမ်းလျှောက်အမှတ်", weakestWalk: "လမ်းလျှောက်ရာတွင် အမှတ်အနိမ့်ဆုံးနေရာ",
+    busNote: "ကားလိုင်းနှင့် မှတ်တိုင်များကို YBS-Data (၂၀၁၉) မှ ရယူသဖြင့် ယခုလည်း ဤလမ်းအတိုင်း ပြေးဆွဲခြင်း ရှိမရှိ စစ်ဆေးပါ။ ကားစီးချိန်သည် ခန့်မှန်းချက်သာ ဖြစ်ပြီး စောင့်ချိန် မပါဝင်ပါ။ အမှတ်သည် လမ်းလျှောက်အပိုင်းများအတွက်သာ ဖြစ်သည်။",
     routeFail: "လမ်းကြောင်း မရရှိပါ။ အင်တာနက်ကို စစ်ပြီး ထပ်ကြိုးစားပါ။",
     routeNote: "လမ်းကြောင်းများကို routing.openstreetmap.de မှ ရယူသည် (Sate Cha က မသိမ်းပါ)။ ဝင်ခွင့်မရှိသော လမ်းများ (ဥပမာ ဝင်းအတွင်းလမ်း) ကို ရှောင်သည်။ အမှတ်သည် ခန့်မှန်းချက်သာ ဖြစ်ပြီး လုံခြုံမှုကို အာမမခံပါ။",
   },
@@ -241,6 +258,10 @@ export default function Home() {
   const [picking, setPicking] = useState<"from" | "to" | "report" | null>(null);
   const [rawRoutes, setRawRoutes] = useState<{ coords: number[][]; distance: number }[]>([]);
   const [routeState, setRouteState] = useState<"idle" | "loading" | "error">("idle");
+  const [rawBus, setRawBus] = useState<RawBus[]>([]);
+  const [busState, setBusState] = useState<"idle" | "loading" | "none" | "error">("idle");
+  const [selRoute, setSelRoute] = useState<string | null>(null);
+  useEffect(() => { setSelRoute(null); if (!rawRoutes.length) { setRawBus([]); setBusState("idle"); } }, [rawRoutes]);
 
   useEffect(() => {
     let id = window.localStorage.getItem("satecha-device");
@@ -393,30 +414,78 @@ export default function Home() {
     setRouteState("loading"); setPicking(null);
     try {
       const good = realZones.filter((z) => z.level === "ward" && (scores[z.id].score ?? 0) >= 65).map((z) => ({ ...z, centroid: centroid(z) }));
-      const found = await findRoutes(a, b, good);
+      const bus = findBus(a, b);
+      let found = await findRoutes(a, b, good);
+      // when even the best route looks risky, search further out for more alternatives
+      const best = Math.max(...found.map((r) => scoreWalk(r.coords).score));
+      if (best < RISKY_BELOW || found.every((r) => scoreWalk(r.coords).hot > 0)) {
+        const more = await findRoutes(a, b, good, true).catch(() => [] as RawRoute[]);
+        const seen = new Set(found.map((r) => Math.round(r.distance / 20)));
+        found = [...found, ...more.filter((r) => { const k = Math.round(r.distance / 20); if (seen.has(k)) return false; seen.add(k); return true; })];
+      }
       setRawRoutes(found);
       setRouteState("idle");
       setTab("route");
       const pts = found.flatMap((r) => r.coords).map(([lon, lat]) => [lat, lon] as [number, number]);
       if (pts.length) setFit({ key: Date.now(), bounds: pts });
+      setRawBus(await bus);
     } catch { setRouteState("error"); setRawRoutes([]); }
+  }
+
+  // "Take the bus instead": one YBS line, with real walking routes to and from the stops
+  async function findBus(a: LatLng, b: LatLng): Promise<RawBus[]> {
+    setBusState("loading");
+    try {
+      const data = (await import("@/data/bus-routes.json")).default as { routes: BusRoute[] };
+      const plans = planBus(a, b, stops, data.routes);
+      const out = await Promise.all(plans.map(async (plan) => {
+        const legs = await Promise.all([walkRoute(a, { lat: plan.board.lat, lng: plan.board.lng }), walkRoute({ lat: plan.alight.lat, lng: plan.alight.lng }, b)]);
+        return { plan, legs };
+      }));
+      setBusState(out.length ? "idle" : "none");
+      return out;
+    } catch { setBusState("error"); return []; }
+  }
+
+  // Score a walking line: distance-weighted ward scores, minus 5 per reported hotspot passed (at most 20).
+  function scoreWalk(coords: number[][]) {
+    const sc = scoreRoute(coords, zoneAt, (z) => scores[z.id]?.score ?? null);
+    const hot = hotspotsOnRoute(coords, spots).length;
+    return { score: Math.max(0, (sc.score ?? 0) - Math.min(20, 5 * hot)), weakest: sc.weakest, weakestScore: sc.weakestScore, hot, covered: sc.covered, sum: (sc.score ?? 0) * sc.covered };
   }
 
   // score routes live, so new reports change them
   const spots = useMemo<Hotspot[]>(() => hotspots(reports.filter((r) => !zoneById.get(r.zone_id)?.is_demo), now), [reports, now]);
-  const routeOptions = useMemo<RouteOption[]>(() => {
-    const scored = rawRoutes.map((r, i) => {
-      const sc = scoreRoute(r.coords, zoneAt, (z) => scores[z.id]?.score ?? null);
-      // each reported hotspot the route passes within 120 m takes 5 points off, up to 20
-      const hot = hotspotsOnRoute(r.coords, spots).length;
-      return { id: "r" + i, coords: r.coords, distance: r.distance, minutes: Math.round(r.distance / 80), score: Math.max(0, (sc.score ?? 0) - Math.min(20, 5 * hot)), weakest: sc.weakest, weakestScore: sc.weakestScore, hot };
+  const { routeOptions, risky } = useMemo(() => {
+    const scored: RouteOption[] = rawRoutes.map((r, i) => {
+      const w = scoreWalk(r.coords);
+      return { id: "r" + i, coords: r.coords, distance: r.distance, minutes: Math.round(r.distance / 80), score: w.score, weakest: w.weakest, weakestScore: w.weakestScore, hot: w.hot, role: "alt" };
     });
-    if (!scored.length) return [];
+    if (!scored.length) return { routeOptions: [] as RouteOption[], risky: false };
     const shortest = scored.reduce((a, b) => (b.distance < a.distance ? b : a));
     const safest = scored.reduce((a, b) => (b.score > a.score ? b : a));
-    return safest === shortest || safest.score - shortest.score < 2 ? [shortest] : [safest, shortest];
+    const main = safest === shortest || safest.score - shortest.score < 2 ? [{ ...shortest, role: "shortest" as const }] : [{ ...safest, role: "lower" as const }, { ...shortest, role: "shortest" as const }];
+    const risky = main[0].score < RISKY_BELOW || main[0].hot > 0;
+    if (!risky) return { routeOptions: main, risky };
+    // risky: offer up to 3 more walking routes, best score first
+    const used = new Set(main.map((r) => r.id));
+    const more = scored.filter((r) => !used.has(r.id)).sort((a, b) => b.score - a.score || a.distance - b.distance).slice(0, 3);
+    return { routeOptions: [...main, ...more], risky };
   }, [rawRoutes, scores, spots]);
-  const mapRoutes = routeOptions.map((r, i) => ({ id: r.id, coords: r.coords, best: i === 0 }));
+  const busOptions = useMemo<BusOption[]>(() => rawBus.map((b, i) => {
+    const w = [scoreWalk(b.legs[0].coords), scoreWalk(b.legs[1].coords)];
+    const covered = w[0].covered + w[1].covered, hot = w[0].hot + w[1].hot;
+    const base = covered ? (w[0].sum + w[1].sum) / covered : 0;
+    const weak = w[0].weakestScore <= w[1].weakestScore ? w[0] : w[1];
+    const walkMetres = b.legs[0].distance + b.legs[1].distance;
+    return { id: "b" + i, plan: b.plan, legs: b.legs.map((l) => l.coords), walkMetres, walkMinutes: Math.round(walkMetres / 80), rideMinutes: Math.max(2, Math.round(b.plan.rideMetres / 250)), score: Math.max(0, base - Math.min(20, 5 * hot)), weakest: weak.weakest, weakestScore: weak.weakestScore, hot };
+  }), [rawBus, scores, spots]);
+  const activeRoute = selRoute && [...routeOptions, ...busOptions].some((r) => r.id === selRoute) ? selRoute : routeOptions[0]?.id ?? null;
+  const activeBus = busOptions.find((b) => b.id === activeRoute) ?? null;
+  const mapRoutes = [
+    ...routeOptions.filter((r) => !activeBus || r.role !== "alt").map((r) => ({ id: r.id, coords: r.coords, best: r.id === activeRoute })),
+    ...(activeBus ? [...activeBus.legs.map((c, i) => ({ id: activeBus.id + "w" + i, coords: c, best: true })), { id: activeBus.id + "ride", coords: activeBus.plan.ride, best: true, bus: activeBus.plan.route.color }] : []),
+  ];
 
   const visibleReports = reports.filter((r) => scores[r.zone_id]?.reportCount >= 3).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
 
@@ -613,23 +682,54 @@ export default function Home() {
                 {!from && !to && <button className="chip demo-trip" type="button" onClick={() => { setFrom(DEMO_TRIP[0]); setTo(DEMO_TRIP[1]); runRoutes(DEMO_TRIP[0], DEMO_TRIP[1]); }}>{t.demoTrip}</button>}
               </div>
               {routeState === "error" && <p className="error" role="alert">{t.routeFail}</p>}
+              {risky && <p className="risk-note" role="status"><b>{t.riskyTitle}</b>{t.riskyBody}</p>}
               {routeOptions.length > 0 && (
                 <ul className="route-list">
                   {routeOptions.map((r, i) => (
-                    <li key={r.id} className={i === 0 ? "best" : "alt"}>
-                      <span className="route-swatch" />
-                      <div className="route-text">
-                        <b>{routeOptions.length === 1 ? t.shortest : i === 0 ? t.lowerRisk : t.shortest}{i === 0 && routeOptions.length > 1 && <span className="tag">{t.suggested}</span>}</b>
-                        <small>{r.minutes} {t.min} · {(r.distance / 1000).toFixed(1)} km</small>
-                        {r.hot > 0 && <small className="warn-text">{t.passesHot(r.hot)}</small>}
-                        {r.weakest && <small>{t.weakest}: {zName(r.weakest)}{r.weakest.level === "ward" ? ", " + tName(r.weakest) : ""} ({Math.round(r.weakestScore)})</small>}
-                      </div>
-                      <div className={"route-score " + colourClass[scoreColour(r.score)]}><b>{Math.round(r.score)}</b><small>{t.routeScore}</small></div>
+                    <li key={r.id} className={r.id === activeRoute ? "best" : "alt"}>
+                      <button type="button" className="route-pick" aria-pressed={r.id === activeRoute} onClick={() => setSelRoute(r.id)}>
+                        <span className="route-swatch" />
+                        <div className="route-text">
+                          <b>{r.role === "lower" ? t.lowerRisk : r.role === "shortest" ? t.shortest : t.altRoute(i - (routeOptions.length - routeOptions.filter((o) => o.role === "alt").length) + 1)}{i === 0 && routeOptions.length > 1 && <span className="tag">{t.suggested}</span>}</b>
+                          <small>{r.minutes} {t.min} · {(r.distance / 1000).toFixed(1)} km</small>
+                          {r.hot > 0 && <small className="warn-text">{t.passesHot(r.hot)}</small>}
+                          {r.weakest && <small>{t.weakest}: {zName(r.weakest)}{r.weakest.level === "ward" ? ", " + tName(r.weakest) : ""} ({Math.round(r.weakestScore)})</small>}
+                        </div>
+                        <div className={"route-score " + colourClass[scoreColour(r.score)]}><b>{Math.round(r.score)}</b><small>{t.routeScore}</small></div>
+                      </button>
                     </li>
                   ))}
                 </ul>
               )}
-              {routeOptions.length === 1 && <p className="muted small">{t.sameRoute}</p>}
+              {routeOptions.length === 1 && !risky && <p className="muted small">{t.sameRoute}</p>}
+              {routeOptions.length > 0 && (busOptions.length > 0 || busState === "loading" || risky) && (
+                <div className="bus-block">
+                  <h3>{t.busTitle}</h3>
+                  {busState === "loading" && <p className="muted small">{t.busLoading}</p>}
+                  {busState === "none" && <p className="muted small">{t.busNone}</p>}
+                  {busState === "error" && <p className="error small">{t.busFail}</p>}
+                  {busOptions.length > 0 && (
+                    <ul className="route-list">
+                      {busOptions.map((b) => (
+                        <li key={b.id} className={(b.id === activeRoute ? "best" : "alt") + " bus"}>
+                          <button type="button" className="route-pick" aria-pressed={b.id === activeRoute} onClick={() => { setSelRoute(b.id); setFit({ key: Date.now(), bounds: [...b.legs.flat(), ...b.plan.ride].map(([lon, lat]) => [lat, lon] as [number, number]) }); }}>
+                            <span className="route-swatch" style={{ background: b.plan.route.color }} />
+                            <div className="route-text">
+                              <b>{t.busLine(b.plan.route.num)}<span className="bus-name">{b.plan.route.name}</span></b>
+                              <small>{t.busStops(my ? b.plan.board.name_mm || b.plan.board.name : b.plan.board.name, my ? b.plan.alight.name_mm || b.plan.alight.name : b.plan.alight.name, b.plan.rideStops)}</small>
+                              <small>{t.busTime(b.walkMinutes, b.rideMinutes)} · {(b.walkMetres / 1000).toFixed(1)} km {t.walking}</small>
+                              {b.hot > 0 && <small className="warn-text">{t.passesHot(b.hot)}</small>}
+                              {b.weakest && <small>{t.weakestWalk}: {zName(b.weakest)} ({Math.round(b.weakestScore)})</small>}
+                            </div>
+                            <div className={"route-score " + colourClass[scoreColour(b.score)]}><b>{Math.round(b.score)}</b><small>{t.walkScore}</small></div>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="muted small">{t.busNote}</p>
+                </div>
+              )}
               {routeOptions.length > 0 && <button className="secondary" type="button" onClick={() => setSos("live")}><Icon name="pin" />{t.shareTrip}<span className="sim-tag">{t.simulated}</span></button>}
               <p className="muted small">{t.routeNote}</p>
             </div>

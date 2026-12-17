@@ -46,21 +46,28 @@ export function scoreRoute<T extends ZoneLike>(coords: number[][], zoneAt: (lon:
 /**
  * Finds candidate walking routes: the service's own alternatives plus detours through a few
  * higher-scoring wards near the middle of the trip. Returns unique routes, at most 40% longer than the shortest.
+ * `wide` searches further out (more detours, up to 80% longer), used when every normal route looks risky.
  */
-export async function findRoutes<T extends ZoneLike & { centroid: number[] }>(start: LatLng, end: LatLng, goodZones: T[]): Promise<RawRoute[]> {
+export async function findRoutes<T extends ZoneLike & { centroid: number[] }>(start: LatLng, end: LatLng, goodZones: T[], wide = false): Promise<RawRoute[]> {
   const direct = await fetchRoutes([start, end], true);
   const shortest = Math.min(...direct.map((r) => r.distance));
   const mid = [(start.lng + end.lng) / 2, (start.lat + end.lat) / 2];
   const span = metres([start.lng, start.lat], [end.lng, end.lat]);
-  const vias = goodZones
+  const near = goodZones
     .map((z) => ({ z, d: metres(mid, z.centroid) }))
-    .filter((v) => v.d < span * 0.45)
-    .sort((a, b) => a.d - b.d)
-    .slice(0, 4);
+    .filter((v) => v.d < span * (wide ? 0.8 : 0.45))
+    .sort((a, b) => a.d - b.d);
+  // wide: skip the closest wards (already tried) and spread out over the next ones
+  const vias = wide ? near.slice(4).filter((_, i) => i % 2 === 0).slice(0, 6) : near.slice(0, 4);
   const detours = await Promise.all(vias.map((v) => fetchRoutes([start, { lng: v.z.centroid[0], lat: v.z.centroid[1] }, end], false).catch(() => [] as RawRoute[])));
-  const all = [...direct, ...detours.flat()].filter((r) => r.distance <= shortest * 1.4);
+  const all = [...direct, ...detours.flat()].filter((r) => r.distance <= shortest * (wide ? 1.8 : 1.4));
   const seen = new Set<string>();
   return all.filter((r) => { const k = Math.round(r.distance / 20).toString(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/** One walking route between two points (used for the walks to and from a bus stop). */
+export async function walkRoute(a: LatLng, b: LatLng): Promise<RawRoute> {
+  return (await fetchRoutes([a, b], false))[0];
 }
 
 /** Nearest walkable path to a point: its street name, snapped location and distance in metres. */

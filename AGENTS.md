@@ -7,7 +7,7 @@ Read `CLAUDE.md` (rules) and `CONTEXT.md` (decisions, formula, data) first. Prod
 1. `npm install`
 2. Create `.env.local` with `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (ask Blueue; never commit it).
 3. Database: run `supabase/setup.sql` in the Supabase SQL editor, then configure the signup hook and email provider per `supabase/README.md`. Without Auth the map is still public, but reports require sign-in.
-4. `npm run dev` → http://localhost:3000. `npm test` runs the scoring and hotspot tests (14). `npx tsc --noEmit` should be clean.
+4. `npm run dev` → http://localhost:3000. `npm test` runs the scoring, hotspot and bus tests (18). `npx tsc --noEmit` should be clean.
 
 ## Where things are
 
@@ -34,6 +34,8 @@ Labels must match the UI: **Real**, **Simulated**, **Planned**.
 - [x] Risk alert banner for zones below 40 (needs real reports; zones with <3 reports never show red)
 - [x] Comments on an area with "don't include names" note, phone/NRC-number block and a Report button (hidden after 2 reports)
 - [x] Compare walking routes: pick any A and B (tap map, search, or location); suggests the lower-reported-risk route; hotspots lower route scores
+- [x] Alternative routes (17 Dec): when the best walking route scores below 40 or passes a hotspot, a warning appears, a wider search runs, and up to 3 more walking routes are listed. Tap any route card to show it on the map
+- [x] Take the bus instead (17 Dec): one YBS line from a stop within 700 m of A to one near B (no transfers, no timetable), with real walking routes to and from the stops; the score covers the walking parts only. `lib/bus.ts` (tested), data in `data/bus-routes.json` (rebuild: `node scripts/build-bus-routes.js data/ybs/data data`)
 - [x] Light/dark theme, mobile layout, Burmese text (machine-written, needs checking)
 - [x] Map-first layout (17 Dec, chosen from mockups 01 + 03): full-screen map; phone has a sliding bottom sheet with Area / Route / Reports and a bottom nav; desktop has a floating side panel with tabs. Route tab is the "Where are you walking to?" commute planner. Mockups in `mockups/` (not committed unless asked)
 

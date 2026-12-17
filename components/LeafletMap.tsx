@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 
 export type MapZone = { id: string; polygon: number[][][]; label: string };
-export type MapRoute = { id: string; coords: number[][]; best: boolean };
+export type MapRoute = { id: string; coords: number[][]; best: boolean; bus?: string }; // bus: line colour of a bus ride
 export type LatLng = { lat: number; lng: number };
 type Pin = LatLng & { snapped?: LatLng; snapGap?: number };
 
@@ -116,10 +116,14 @@ export default function LeafletMap(p: Props) {
   useEffect(() => {
     const g = overlay.current; if (!g) return;
     g.clearLayers();
-    const sorted = [...p.routes].sort((a, b) => Number(a.best) - Number(b.best)); // best on top
+    const sorted = [...p.routes].sort((a, b) => Number(a.best) - Number(b.best) || Number(!!a.bus) - Number(!!b.bus)); // best on top, bus ride above its walks
     for (const r of sorted) {
       const ll = r.coords.map(([lon, lat]) => [lat, lon] as [number, number]);
-      if (r.best) {
+      if (r.bus) {
+        L.polyline(ll, { renderer: routeRenderer.current ?? undefined, color: "#ffffff", weight: 10, opacity: 0.9, interactive: false }).addTo(g);
+        L.polyline(ll, { renderer: routeRenderer.current ?? undefined, color: r.bus, weight: 6, opacity: 1, interactive: false }).addTo(g);
+        for (const end of [ll[0], ll[ll.length - 1]]) L.circleMarker(end, { renderer: routeRenderer.current ?? undefined, radius: 7, color: r.bus, weight: 4, fillColor: "#ffffff", fillOpacity: 1, interactive: false }).addTo(g);
+      } else if (r.best) {
         L.polyline(ll, { renderer: routeRenderer.current ?? undefined, color: "#ffffff", weight: 9, opacity: 0.9, interactive: false }).addTo(g);
         L.polyline(ll, { renderer: routeRenderer.current ?? undefined, color: "#ed4f83", weight: 6, opacity: 1, interactive: false }).addTo(g);
       } else {

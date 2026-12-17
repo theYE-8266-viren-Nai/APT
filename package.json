@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --test lib/scoring.test.mts lib/hotspots.test.mts"
+    "test": "node --test lib/scoring.test.mts lib/hotspots.test.mts lib/bus.test.mts"
   },
   "dependencies": {
     "@supabase/ssr": "latest",

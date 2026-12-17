@@ -1,6 +1,6 @@
 # Zone data
 
-`zones.json` holds one zone per Yangon **ward** (563 wards) with **estimated** base scores and English and Burmese names. Three townships with poor ward mapping stay as one zone each: Mingaladon, Hlaing Tharyar East and Hlaing Tharyar West. It also has 2 fictional demo zones. `townships.json` holds township outlines for the zoomed-out map. `stops.json` lists YBS bus stops with the zone each sits in, for search.
+`zones.json` holds one zone per Yangon **ward** (563 wards) with **estimated** base scores and English and Burmese names. Three townships with poor ward mapping stay as one zone each: Mingaladon, Hlaing Tharyar East and Hlaing Tharyar West. It also has 2 fictional demo zones. `townships.json` holds township outlines for the zoomed-out map. `stops.json` lists YBS bus stops with the zone each sits in, for search. `bus-routes.json` lists YBS lines (stop order and drawn shape, city stops only) for the "take the bus instead" option; rebuild it with `node scripts/build-bus-routes.js data/ybs/data data` after `build-zones.js`.
 
 `sample-reports.json` holds synthetic reports for the demo zones only. Real wards start with no reports.
 

@@ -328,3 +328,12 @@ body:has(dialog[open]){overflow:hidden}
 .app.light .detail h3,.app.light .assistant-header-button,.app.light .hint.strong{color:#b8326a}
 .app.light .assistant-header-button{border-color:#ed4f8366}
 .app.light .sim-tag{color:#8a520c;border-color:#c98a3a}
+
+/* alternative routes and bus option */
+.route-pick{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;cursor:pointer}
+.route-pick:focus-visible{outline:2px solid var(--pink);outline-offset:4px;border-radius:8px}
+.route-list li:has(.route-pick){padding:0}.route-list li .route-pick{padding:14px}
+.risk-note{margin:0;padding:10px 12px;border:1px solid var(--coral);border-radius:12px;color:var(--white);font-size:.85rem;line-height:1.4}
+.risk-note b{color:var(--coral)}
+.bus-block{display:flex;flex-direction:column;gap:8px}.bus-block h3{margin:4px 0 0;font-size:.95rem}
+.bus-name{display:block;font-weight:400;font-size:.75rem;color:var(--muted);margin-top:2px}
