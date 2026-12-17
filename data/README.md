@@ -1,8 +1,8 @@
 # Zone data
 
-`zones.json` holds one zone per Yangon township (32 zones) with **estimated** base scores and English and Burmese names, plus 2 fictional demo zones. Generated 17 Dec 2026.
+`zones.json` holds one zone per Yangon **ward** (563 wards) with **estimated** base scores and English and Burmese names. Three townships with poor ward mapping stay as one zone each: Mingaladon, Hlaing Tharyar East and Hlaing Tharyar West. It also has 2 fictional demo zones. `townships.json` holds township outlines for the zoomed-out map.
 
-`sample-reports.json` holds synthetic reports for the demo zones only. Real townships start with no reports.
+`sample-reports.json` holds synthetic reports for the demo zones only. Real wards start with no reports.
 
 ## Sources
 
@@ -19,14 +19,15 @@ Download two Overpass exports for bbox `16.75,95.95,17.06,96.40` from https://ov
 
 - `data/yangon-osm.json`: `way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$"]; node[highway=street_lamp]; nwr[shop]; nwr[amenity~"^(restaurant|cafe|fast_food|marketplace|bank|police|hospital|clinic|pharmacy|university)$"]; out tags geom;`
 - `data/yangon-townships-osm.json`: `rel[boundary=administrative][admin_level=7]; out geom;`
+- `data/yangon-wards-osm.json`: `rel[boundary=administrative][admin_level=10]; out geom;` (653 wards)
 
 Then:
 
 ```
-node scripts/build-zones.js data/yangon-osm.json data/yangon-townships-osm.json data/ybs/data data/zones.json
+node scripts/build-zones.js data/yangon-osm.json data/yangon-townships-osm.json data/yangon-wards-osm.json data/ybs/data data
 ```
 
-Townships with less than 80% of their area inside the bbox are left out (Thanlyin, Dala, Twantay, Hlegu, Hmawbi, Htantabin and rural townships). Seikkan has no boundary in OSM.
+A township falls back to one zone when less than 70% of its street length lies inside mapped wards. Some townships are 84–93% covered, so a few streets belong to no zone. Townships with less than 80% of their area inside the bbox are left out (Thanlyin, Dala, Twantay, Hlegu, Hmawbi, Htantabin and rural townships). Seikkan has no boundary in OSM.
 
 ## How factors are estimated
 
@@ -49,42 +50,10 @@ Fictional zones with `is_demo: true` and no polygon, so no sample report sits on
 
 - Lighting barely varies (33–48) because the data is missing, not because lighting is similar.
 - "Packed" scores below "moderate" by design, so busy downtown townships rank below quieter ones.
-- Townships are large; one score hides differences inside (Mingaladon is ~125 km² including the airport).
+- Wards are small (median 0.45 km²), so the road-class lighting estimate is rough, and reports take longer to reach 3 per ward.
+- Mingaladon (~125 km², including the airport) is still one zone because its wards are not mapped.
 - OSM place coverage follows where volunteers mapped; YBS-Data is from 2019.
 
 ## Scores
 
-| Township | Lighting | Crowd | Transport | Base | Shown as (no reports) |
-|---|---|---|---|---|---|
-| Lanmadaw | 48.4 | moderate 100 | 100 | 79.4 | green |
-| Pabedan | 43.8 | moderate 100 | 100 | 77.5 | green |
-| Latha | 43.8 | moderate 100 | 100 | 77.5 | green |
-| Botahtaung | 41.6 | moderate 100 | 99.5 | 76.5 | green |
-| Yankin | 35.5 | moderate 100 | 95.5 | 73.1 | green |
-| Ahlone | 38.3 | moderate 100 | 90.7 | 73 | green |
-| Dagon | 41.4 | moderate 100 | 81 | 71.8 | green |
-| Insein | 36.9 | moderate 100 | 75.1 | 68.5 | yellow |
-| North Okkalapa | 35.4 | moderate 100 | 60.4 | 64.3 | yellow |
-| North Dagon | 35.3 | moderate 100 | 58.8 | 63.8 | yellow |
-| Mingaladon | 36.3 | moderate 100 | 48.9 | 61.7 | yellow |
-| Kyauktada | 44.3 | packed 50 | 100 | 60.2 | yellow |
-| Pazundaung | 41.8 | packed 50 | 100 | 59.2 | yellow |
-| Mingala Taungnyunt | 40.4 | packed 50 | 97.6 | 58.1 | yellow |
-| Sanchaung | 40.2 | packed 50 | 97.6 | 58 | yellow |
-| Tamwe | 38.5 | packed 50 | 97.3 | 57.2 | yellow |
-| South Okkalapa | 36.5 | packed 50 | 97.8 | 56.6 | yellow |
-| Bahan | 39 | packed 50 | 89.4 | 55.5 | yellow |
-| Kamaryut | 38.4 | packed 50 | 88.3 | 54.9 | yellow |
-| Hlaing | 36.2 | packed 50 | 89.4 | 54.3 | yellow |
-| Thingangyun | 36.5 | packed 50 | 87 | 53.9 | yellow |
-| Mayangone | 36.4 | packed 50 | 68.5 | 49.2 | yellow |
-| Thaketa | 36.2 | empty 20 | 94.3 | 45.1 | yellow |
-| Dawbon | 33.2 | empty 20 | 98 | 44.8 | yellow |
-| Kyeemyindaing | 36.6 | empty 20 | 54.8 | 35.3 | yellow (raw 35.3, floor 40) |
-| South Dagon | 34.2 | empty 20 | 53.2 | 34 | yellow (raw 34, floor 40) |
-| Hlaingtharya (West) | 36.8 | empty 20 | 46.2 | 33.3 | yellow (raw 33.3, floor 40) |
-| Hlaingtharya (East) | 37.4 | empty 20 | 41.2 | 32.3 | yellow (raw 32.3, floor 40) |
-| East Dagon | 36.2 | empty 20 | 40.6 | 31.6 | yellow (raw 31.6, floor 40) |
-| Shwepyithar | 34.3 | empty 20 | 41.9 | 31.2 | yellow (raw 31.2, floor 40) |
-| Dagon Seikkan | 34.7 | empty 20 | 26.5 | 27.5 | yellow (raw 27.5, floor 40) |
-| Seikgyikanaungto | 35 | empty 20 | 0 | 21 | yellow (raw 21, floor 40) |
+Wards: 132 green, 296 yellow, 138 below 40 (shown yellow until they have 3 reports). Regenerate the numbers with the build script.

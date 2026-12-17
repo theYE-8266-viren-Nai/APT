@@ -19,3 +19,5 @@
 button:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:650px){.demo-zones{padding:12px 15px}.risk-banner{margin:0 15px}}
 .map-canvas{height:auto;display:flex;flex-direction:column;align-items:center;gap:10px}.zone-map{height:auto;max-height:640px}.map-canvas .map-legend{position:static;align-self:flex-start}
+.township-bg{fill:#6d6478;opacity:.35}.township-line{fill:none;stroke:var(--plum);stroke-width:2.2;pointer-events:none;vector-effect:non-scaling-stroke}.township-line.focused{stroke:var(--white)}.zone{stroke-width:.6;vector-effect:non-scaling-stroke}.zone.selected{stroke-width:2.5}.zone.dim{opacity:.35}.zone-map{transition:none}.back-button{border:1px solid var(--line);background:var(--surface2);color:var(--white);border-radius:8px;padding:7px 11px;font-size:.72rem}
+.zone:focus{outline:none}.zone:focus-visible{stroke:var(--white);stroke-width:3}

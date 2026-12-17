@@ -3,12 +3,17 @@
 import { useEffect, useMemo, useState } from "react";
 import zonesData from "@/data/zones.json";
 import sampleData from "@/data/sample-reports.json";
+import townshipData from "@/data/townships.json";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
 
 type Zone = {
   id: string;
   name: string;
   name_mm?: string | null;
+  level: "ward" | "township" | "demo";
+  township_id?: string;
+  township?: string;
+  township_mm?: string | null;
   is_demo: boolean;
   area_km2?: number;
   polygon: number[][][];
@@ -26,7 +31,9 @@ const demoZones = zones.filter((z) => z.is_demo);
 const seedReports = sampleData.reports as StoredReport[];
 
 // Simple equirectangular projection of the township outlines into an SVG viewBox.
-const allPoints = realZones.flatMap((z) => z.polygon.flat());
+type Township = { id: string; name: string; name_mm: string | null; polygon: number[][][] };
+const townships = townshipData.townships as Township[];
+const allPoints = townships.flatMap((t) => t.polygon.flat());
 const minLon = Math.min(...allPoints.map((p) => p[0]));
 const maxLon = Math.max(...allPoints.map((p) => p[0]));
 const minLat = Math.min(...allPoints.map((p) => p[1]));
@@ -36,7 +43,17 @@ const VIEW_W = 1000;
 const scale = VIEW_W / ((maxLon - minLon) * kx);
 const VIEW_H = Math.round((maxLat - minLat) * scale);
 const project = ([lon, lat]: number[]) => [((lon - minLon) * kx * scale).toFixed(1), ((maxLat - lat) * scale).toFixed(1)];
-const pathFor = (z: Zone) => z.polygon.map((ring) => "M" + ring.map((p) => project(p).join(",")).join("L") + "Z").join("");
+const pathFor = (z: { polygon: number[][][] }) => z.polygon.map((ring) => "M" + ring.map((p) => project(p).join(",")).join("L") + "Z").join("");
+const FULL_VIEW = `0 0 ${VIEW_W} ${VIEW_H}`;
+function viewFor(t: Township) {
+  const pts = t.polygon.flat().map((p) => project(p).map(Number));
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.08;
+  return `${(x0 - pad).toFixed(1)} ${(y0 - pad).toFixed(1)} ${(x1 - x0 + 2 * pad).toFixed(1)} ${(y1 - y0 + 2 * pad).toFixed(1)}`;
+}
+const townshipPaths = townships.map((t) => ({ ...t, d: pathFor(t) }));
+const zonePaths = realZones.map((z) => ({ z, d: pathFor(z) }));
 
 const colourClass: Record<Colour, string> = { green: "safe", yellow: "caution", red: "unsafe", grey: "nodata" };
 const categoryWords: Record<Category, { en: string; my: string }> = {
@@ -77,6 +94,7 @@ export default function Home() {
   const [form, setForm] = useState<{ zone: string; category: Category | null; time: string }>({ zone: "demo-a", category: null, time: "evening" });
   const [shared, setShared] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const [focus, setFocus] = useState<string | null>(null); // township id when zoomed in
 
   // Anonymous but distinct: a random ID kept on this device only.
   useEffect(() => {
@@ -98,11 +116,27 @@ export default function Home() {
   const s = scores[selected.id];
   const my = language === "my";
   const zoneName = (z: Zone) => (my && z.name_mm ? z.name_mm : z.name);
+  const townshipName = (z: Zone) => (my && z.township_mm ? z.township_mm : z.township);
+  const focusTownship = townships.find((t) => t.id === focus) ?? null;
+  const viewBox = focusTownship ? viewFor(focusTownship) : FULL_VIEW;
+  const sortedZones = useMemo(() => [...realZones].sort((a, b) => (a.township ?? "").localeCompare(b.township ?? "") || a.name.localeCompare(b.name)), []);
+  const groups = useMemo(() => {
+    const g = new Map<string, Zone[]>();
+    for (const z of sortedZones) { const k = z.township ?? ""; if (!g.has(k)) g.set(k, []); g.get(k)!.push(z); }
+    return [...g.entries()];
+  }, [sortedZones]);
+
+  function pickZone(z: Zone) {
+    // Zoomed out: first tap zooms into the township. Zoomed in: tap selects the ward.
+    if (!focus && z.level === "ward" && z.township_id) { setFocus(z.township_id); return; }
+    setSelectedId(z.id);
+    if (z.township_id) setFocus(z.township_id);
+  }
 
   const copy = my ? {
     map: "မြေပုံ", alerts: "သတိပေးချက်များ", community: "အသိုင်းအဝိုင်းမှ", recent: "လတ်တလော အစီရင်ခံချက်များ", contribute: "အစီရင်ခံမည်", sos: "အရေးပေါ် SOS", needHelp: "အကူအညီလိုပါသလား?", eyebrow: "အမျိုးသမီးများ၏ လုံခြုံရေးအတွက်", headline: "မသွားမီ\nနေရာကို သိထားပါ", intro: "ရန်ကုန်မြို့နယ်တိုင်းအတွက် ခန့်မှန်းအခြေအနေများနှင့် အမည်မဖော်သော အစီရင်ခံချက်များ။", lower: "အန္တရာယ် နည်းသည်ဟု အစီရင်ခံ", care: "သတိထားပါ", higher: "အန္တရာယ် များသည်ဟု အစီရင်ခံ", nodata: "အချက်အလက် မလုံလောက်", close: "ပိတ်မည်",
   } : {
-    map: "Risk map", alerts: "Alerts", community: "From the community", recent: "Recent reports", contribute: "Report", sos: "Emergency SOS", needHelp: "Need immediate help?", eyebrow: "Women’s safety, together", headline: "Know the places\nbefore you go.", intro: "Estimated conditions for every Yangon township, updated by anonymous reports from women.", lower: "Lower reported risk", care: "Use care", higher: "Higher reported risk", nodata: "Not enough data", close: "Close",
+    map: "Risk map", alerts: "Alerts", community: "From the community", recent: "Recent reports", contribute: "Report", sos: "Emergency SOS", needHelp: "Need immediate help?", eyebrow: "Women’s safety, together", headline: "Know the places\nbefore you go.", intro: "Estimated conditions for every Yangon ward, updated by anonymous reports from women.", lower: "Lower reported risk", care: "Use care", higher: "Higher reported risk", nodata: "Not enough data", close: "Close",
   };
   const statusWord = (c: Colour) => (c === "green" ? copy.lower : c === "yellow" ? copy.care : c === "red" ? copy.higher : copy.nodata);
 
@@ -148,34 +182,36 @@ export default function Home() {
 
       <section className="workspace" aria-label="Sate Cha risk map">
         <div className="map-panel">
-          <div className="map-toolbar"><div className="map-tabs"><button className="active" type="button">{copy.map}</button></div><span className="map-note">{my ? "မြို့နယ်တစ်ခုကို နှိပ်ပါ" : "Tap a township"}</span></div>
+          <div className="map-toolbar"><div className="map-tabs"><button className="active" type="button">{copy.map}</button></div>{focusTownship ? <button className="back-button" type="button" onClick={() => setFocus(null)}>← {my ? "ရန်ကုန်တစ်မြို့လုံး" : "All Yangon"} · {my && focusTownship.name_mm ? focusTownship.name_mm : focusTownship.name}</button> : <span className="map-note">{my ? "မြို့နယ်ကို နှိပ်၍ ချဲ့ကြည့်ပါ" : "Tap a township to zoom in"}</span>}</div>
           <div className="map-canvas">
-            <svg className="zone-map" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} role="group" aria-label="Yangon townships coloured by score">
-              {realZones.map((z) => (
+            <svg className="zone-map" viewBox={viewBox} role="group" aria-label="Yangon wards coloured by score">
+              {townshipPaths.map((t) => <path key={"bg-" + t.id} d={t.d} className="township-bg" />)}
+              {zonePaths.map(({ z, d }) => (
                 <path
                   key={z.id}
-                  d={pathFor(z)}
-                  className={"zone " + colourClass[scores[z.id].colour] + (z.id === selected.id ? " selected" : "")}
+                  d={d}
+                  className={"zone " + colourClass[scores[z.id].colour] + (z.id === selected.id ? " selected" : "") + (focus && z.township_id !== focus ? " dim" : "")}
                   role="button"
-                  tabIndex={0}
-                  aria-label={`${z.name}: ${statusWord(scores[z.id].colour)}`}
-                  onClick={() => setSelectedId(z.id)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedId(z.id); } }}
-                ><title>{zoneName(z)}</title></path>
+                  tabIndex={focus && z.township_id !== focus ? -1 : 0}
+                  aria-label={`${z.name}, ${z.township}: ${statusWord(scores[z.id].colour)}`}
+                  onClick={() => pickZone(z)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickZone(z); } }}
+                ><title>{zoneName(z) + (z.level === "ward" ? " · " + townshipName(z) : "")}</title></path>
               ))}
+              {townshipPaths.map((t) => <path key={"ln-" + t.id} d={t.d} className={"township-line" + (t.id === focus ? " focused" : "")} />)}
             </svg>
             <div className="map-legend"><span><i className="safe-dot" /> {copy.lower}</span><span><i className="caution-dot" /> {copy.care}</span><span><i className="unsafe-dot" /> {copy.higher}</span></div>
           </div>
           <div className="demo-zones">
             <span>{my ? "နမူနာဇုန်များ (စမ်းသပ်ဒေတာ)" : "Demo zones (synthetic data)"}</span>
-            {demoZones.map((z) => <button key={z.id} type="button" className={"demo-chip " + colourClass[scores[z.id].colour] + (z.id === selected.id ? " selected" : "")} onClick={() => setSelectedId(z.id)}><i />{zoneName(z)}</button>)}
+            {demoZones.map((z) => <button key={z.id} type="button" className={"demo-chip " + colourClass[scores[z.id].colour] + (z.id === selected.id ? " selected" : "")} onClick={() => { setSelectedId(z.id); setFocus(null); }}><i />{zoneName(z)}</button>)}
           </div>
           {s.riskAlert && <div className="risk-banner" role="alert"><Icon name="bell" /> {my ? "ဤနေရာတွင် မကြာသေးမီက အစီရင်ခံချက်များ ရှိသည်။ သတိထားပါ။" : "Risk alert: recent reports in this area. Take extra care and share your trip with someone you trust."}</div>}
           <div className="selected-place">
             <div className={"status-orb " + colourClass[s.colour]}><b>{s.score == null ? "–" : Math.round(s.score)}</b></div>
             <div className="place-copy">
               <div className="place-heading"><h2>{zoneName(selected)}{selected.is_demo && <span className="demo-tag">DEMO</span>}</h2><span className={"status-label " + colourClass[s.colour]}>{statusWord(s.colour)}</span></div>
-              <p>{stateLine}</p>
+              <p>{selected.level === "ward" && <>{townshipName(selected)} · </>}{selected.level === "township" && <>{my ? "ရပ်ကွက်နယ်နိမိတ် မရှိသေး၍ မြို့နယ်တစ်ခုလုံး" : "Whole township (ward boundaries not mapped)"} · </>}{stateLine}</p>
               <div className="factor-list">
                 <span>{my ? "အလင်းရောင်" : "Lighting"} {Math.round(selected.lighting.value)} · {selected.lighting.source}</span>
                 <span>{my ? "လူစည်ကားမှု" : "Crowd"}: {selected.crowd.level} · {selected.crowd.source}</span>
@@ -197,7 +233,7 @@ export default function Home() {
               return (
                 <article className="alert-item" key={r.id}>
                   <div className={"alert-icon " + (r.category === "verbal" ? "warm" : "hot")}><Icon name="bell" /></div>
-                  <div><div className="alert-meta"><span>{z?.is_demo ? "Demo report" : "Report"}</span><time>{timeAgo(r.created_at, now)}</time></div><h3>{categoryWords[r.category][language]}</h3><p><Icon name="pin" /> {z ? zoneName(z) : r.zone_id} · {r.time_of_day}</p></div>
+                  <div><div className="alert-meta"><span>{z?.is_demo ? "Demo report" : "Report"}</span><time>{timeAgo(r.created_at, now)}</time></div><h3>{categoryWords[r.category][language]}</h3><p><Icon name="pin" /> {z ? zoneName(z) + (z.level === "ward" ? ", " + townshipName(z) : "") : r.zone_id} · {r.time_of_day}</p></div>
                 </article>
               );
             })}
@@ -213,7 +249,7 @@ export default function Home() {
         <div className="modal-head"><div><p className="eyebrow">{my ? "အမည်မဖော်သော အစီရင်ခံချက်" : "Anonymous report"}</p><h2 id="composer-title">{my ? "ဖြစ်ရပ်ကို အစီရင်ခံပါ" : "Report an incident"}</h2></div><button className="close-button" type="button" onClick={() => setComposer(false)} aria-label="Close"><Icon name="close" /></button></div>
         <label className="field-label">{my ? "ဇုန်" : "Zone"}<select value={form.zone} onChange={(e) => setForm({ ...form, zone: e.target.value })}>
           <optgroup label="Demo zones">{demoZones.map((z) => <option key={z.id} value={z.id}>{zoneName(z)}</option>)}</optgroup>
-          <optgroup label="Townships">{[...realZones].sort((a, b) => a.name.localeCompare(b.name)).map((z) => <option key={z.id} value={z.id}>{zoneName(z)}</option>)}</optgroup>
+          {groups.map(([t, zs]) => <optgroup key={t} label={t}>{zs.map((z) => <option key={z.id} value={z.id}>{z.level === "township" ? (my ? "မြို့နယ်တစ်ခုလုံး" : "Whole township") : zoneName(z)}</option>)}</optgroup>)}
         </select></label>
         <fieldset><legend>{my ? "ဘာဖြစ်ခဲ့သလဲ?" : "What happened?"}</legend><div className="factor-options">{(Object.keys(categoryWords) as Category[]).map((c) => <button type="button" key={c} aria-pressed={form.category === c} className={form.category === c ? "chosen" : ""} onClick={() => setForm({ ...form, category: c })}>{categoryWords[c][language]}</button>)}</div></fieldset>
         <label className="field-label">{my ? "အချိန်" : "Time of day"}<select value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })}><option value="morning">Morning</option><option value="afternoon">Afternoon</option><option value="evening">Evening</option><option value="night">Night</option></select></label>

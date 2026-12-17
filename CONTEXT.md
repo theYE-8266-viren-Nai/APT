@@ -146,7 +146,7 @@ No ready-made Yangon dataset was found for street lighting, crowd level or haras
 
 ### Area: all of Yangon (decided 17 Dec)
 
-One zone per township (**decided**), from OSM `admin_level=7` boundaries. Export bbox 16.75,95.95,17.06,96.40. 32 townships are scored; Thanlyin, Dala, Twantay, Hlegu, Hmawbi and Htantabin are left out because most of each lies outside the bbox. Seikkan has no OSM boundary.
+One zone per ward (**decided 17 Dec, replaces one per township**), townships kept as the zoomed-out view, from OSM `admin_level=7` boundaries. Export bbox 16.75,95.95,17.06,96.40. 32 townships are scored; Thanlyin, Dala, Twantay, Hlegu, Hmawbi and Htantabin are left out because most of each lies outside the bbox. Seikkan has no OSM boundary.
 
 Real counts for the area (OSM, 17 Dec): ~41,000 road ways but only 20 with a `lit` tag, 3 street lamps, ~4,900 shops, ~2,400 food places, 104 markets, 75 police, 206 hospitals, 437 clinics, 315 pharmacies. YBS: 1,619 stops in the city area, median 6 routes per stop.
 
