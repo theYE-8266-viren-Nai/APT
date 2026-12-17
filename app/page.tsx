@@ -312,10 +312,24 @@ export default function Home() {
     return out;
   }, [reports, now]);
   const colours = useMemo(() => Object.fromEntries(realZones.map((z) => [z.id, colourHex[scores[z.id].colour]])), [scores]);
-  const contributionLevels = useMemo(() => Object.fromEntries(realZones.map((z) => {
+  // Keep the simulated skyline readable: one representative ward per small
+  // grid cell gives city-wide coverage without placing a marker on every ward.
+  const contributionZones = useMemo(() => {
+    const cells = new Map<string, Zone>();
+    for (const z of realZones.filter((item) => item.level === "ward")) {
+      const [lng, lat] = centroid(z);
+      const cell = `${Math.floor(lat / 0.006)}:${Math.floor(lng / 0.006)}`;
+      const current = cells.get(cell);
+      const hash = [...z.id].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+      const currentHash = current ? [...current.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) : -1;
+      if (!current || hash < currentHash) cells.set(cell, z);
+    }
+    return [...cells.values()];
+  }, []);
+  const contributionLevels = useMemo(() => Object.fromEntries(contributionZones.map((z) => {
     const seed = [...z.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 31;
     return [z.id, Math.max(22, Math.min(96, 30 + seed + scores[z.id].reportCount * 10))];
-  })), [scores]);
+  })), [contributionZones, scores]);
   const selected = selectedId ? zoneById.get(selectedId) ?? null : null;
   const s = selected ? scores[selected.id] : null;
   const zName = (z: Zone) => (my && z.name_mm ? z.name_mm : z.name);
