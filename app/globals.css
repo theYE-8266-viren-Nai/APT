@@ -190,5 +190,7 @@ html:has(.app.light) body{background:#fff6fa}
 .trip-actions{display:flex;gap:8px}.trip-actions .primary{flex:1}
 .error{margin:0;color:var(--coral);font-size:.85rem}
 .route-list li.alt .route-swatch{border-top:4px dotted var(--warm)}
-.dark-tiles .osm-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}
+.dark-tiles .osm-tiles{filter:invert(1) hue-rotate(180deg) brightness(1.05) contrast(1.15) saturate(.35)}
 .warn-text{margin:0;color:var(--warm)}
+.leaflet-tooltip.zone-tip{background:var(--surface);color:var(--white);border:1px solid var(--line);box-shadow:0 4px 14px #0006;font-size:.82rem;padding:5px 9px}
+.leaflet-tooltip-top.zone-tip::before{border-top-color:var(--surface)}

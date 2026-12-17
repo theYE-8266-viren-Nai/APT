@@ -1,6 +1,6 @@
 "use client";
 
-// Street map (CARTO tiles over OpenStreetMap data) with wards drawn as a coloured layer.
+// Street map (OpenStreetMap tiles) with wards drawn as a coloured layer.
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 
@@ -29,6 +29,8 @@ type Props = {
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const ATTRIB = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const toLatLngs = (poly: number[][][]) => poly.map((ring) => ring.map(([lon, lat]) => [lat, lon] as [number, number]));
+// Fill fades as you zoom in so street names stay readable; the ward outline keeps its colour.
+const fillAt = (zoom: number) => (zoom <= 12 ? 0.42 : zoom === 13 ? 0.3 : zoom === 14 ? 0.2 : zoom === 15 ? 0.12 : 0.06);
 const pin = (cls: string, text: string) => L.divIcon({ className: "", html: `<div class="map-pin ${cls}">${text}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
 
 export default function LeafletMap(p: Props) {
@@ -37,6 +39,7 @@ export default function LeafletMap(p: Props) {
   const tiles = useRef<L.TileLayer | null>(null);
   const zoneLayers = useRef(new Map<string, L.Polygon>());
   const overlay = useRef<L.LayerGroup | null>(null);
+  const townshipLayers = useRef<L.Polygon[]>([]);
   const cb = useRef(p);
   cb.current = p;
 
@@ -58,7 +61,8 @@ export default function LeafletMap(p: Props) {
       layer.addTo(m);
       zoneLayers.current.set(z.id, layer);
     }
-    for (const t of cb.current.townships) L.polygon(toLatLngs(t.polygon), { renderer, interactive: false, fill: false, weight: 2, color: "#ed4f83", opacity: 0.55 }).addTo(m);
+    townshipLayers.current = cb.current.townships.map((t) => L.polygon(toLatLngs(t.polygon), { renderer, interactive: false, fill: false, weight: 2, color: "#ed4f83", opacity: 0.7 }).addTo(m));
+    m.on("zoomend", () => restyle.current());
     overlay.current = L.layerGroup().addTo(m);
     m.on("click", (e: L.LeafletMouseEvent) => { if (cb.current.picking) cb.current.onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng }); });
     const pts = cb.current.townships.flatMap((t) => t.polygon.flat()).map(([lon, lat]) => [lat, lon] as [number, number]);
@@ -69,14 +73,27 @@ export default function LeafletMap(p: Props) {
   // theme: dark mode darkens the tiles via CSS
   useEffect(() => { el.current?.classList.toggle("dark-tiles", p.theme === "dark"); }, [p.theme]);
 
-  // zone colours and selection
-  useEffect(() => {
+  // zone colours, selection and zoom-dependent styling
+  const restyle = useRef(() => {});
+  restyle.current = () => {
+    const m = map.current; if (!m) return;
+    const z = m.getZoom(), close = z >= 15, fill = fillAt(z);
+    const { colours, selectedId, theme } = cb.current;
     for (const [id, layer] of zoneLayers.current) {
-      const sel = id === p.selectedId;
-      layer.setStyle({ fillColor: p.colours[id] ?? "#888", fillOpacity: sel ? 0.55 : 0.32, weight: sel ? 3 : 0.8, color: sel ? (p.theme === "dark" ? "#ffffff" : "#24152f") : p.theme === "dark" ? "#160d28" : "#ffffff" });
+      const sel = id === selectedId, c = colours[id] ?? "#888";
+      layer.setStyle({
+        fillColor: c,
+        fillOpacity: sel ? Math.max(fill, 0.12) : fill,
+        // zoomed out: thin dark separators; zoomed in: outline in the zone's own colour
+        color: sel ? (theme === "dark" ? "#ffffff" : "#24152f") : close ? c : theme === "dark" ? "#160d28" : "#ffffff",
+        weight: sel ? 4 : close ? 2.5 : 0.6,
+        opacity: sel ? 1 : close ? 0.85 : 0.6,
+      });
       if (sel) layer.bringToFront();
     }
-  }, [p.colours, p.selectedId, p.theme]);
+    for (const t of townshipLayers.current) t.setStyle({ weight: z >= 14 ? 1.5 : 2, opacity: z >= 15 ? 0.45 : 0.7 });
+  };
+  useEffect(() => { restyle.current(); }, [p.colours, p.selectedId, p.theme]);
 
   // cursor while picking
   useEffect(() => { el.current?.classList.toggle("picking", p.picking); }, [p.picking]);
