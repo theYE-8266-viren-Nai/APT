@@ -13,6 +13,7 @@ import { planBus, type BusPlan, type BusRoute } from "@/lib/bus";
 import { hotspots, hotspotsOnRoute, snapToCell, type Hotspot } from "@/lib/hotspots";
 import SafetySheet, { EvidencePicker, type SafetyView } from "@/components/SafetySheet";
 import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
+import type { AssistantAlert, AssistantPlace } from "@/lib/assistant";
 import AssistantPanel from "@/components/AssistantPanel";
 import AccountSheet, { useAccount } from "@/components/AccountSheet";
 import CommunityPanel from "@/components/CommunityPanel";
@@ -824,8 +825,8 @@ export default function Home() {
       <AssistantPanel
         open={assistantOpen}
         onClose={() => setAssistantOpen(false)}
-        selectedPlace={selected ? { name: zName(selected), area: tName(selected), safety: s ? status(s.colour) : "unknown", factors: s ? reasons(selected, lang) : [] } : { name: "Yangon", area: "Yangon", safety: "unknown", factors: [] }}
-        alerts={visibleReports.map((r) => { const z = zoneById.get(r.zone_id); return [categoryWords[r.category][lang], z ? zName(z) : "Yangon", timeAgo(r.created_at, now, lang)]; })}
+        selectedPlace={selected ? { name: zName(selected), area: tName(selected), safety: s ? status(s.colour) : "unknown", factors: s ? reasons(selected, lang) : [], score: s?.score ?? null, reportCount: s?.reportCount ?? null, state: s?.state ?? "no-data", demo: selected.is_demo } as AssistantPlace : null}
+        alerts={visibleReports.filter((r) => !selected || r.zone_id === selected.id).map((r): AssistantAlert => { const z = zoneById.get(r.zone_id); return { category: categoryWords[r.category][lang], area: z ? zName(z) : "Yangon", timeAgo: timeAgo(r.created_at, now, lang), demo: Boolean(z?.is_demo) }; })}
         language={lang}
       />
     </main>

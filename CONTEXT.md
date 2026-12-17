@@ -57,6 +57,8 @@ Notes:
 - **NRC and face checks (decided 17 Dec):** simulated for helpers only, using a fake NRC and sample drawings.
 - **Nearby Helpers:** let her choose whether to alert helpers, and share only an approximate area until she accepts one.
 
+Assistant (implemented 17 Dec): the Sate Cha assistant supports natural English and Myanmar Burmese FAQ paraphrases, explains the selected area's current score and visible synthetic alerts, and keeps a short in-panel conversation history. Approved FAQ answers can run locally; broader in-scope app questions use the server-side OpenRouter path, grounded in the current app capability notes. When the UI is set to Myanmar, Vapi waits for the localized answer and speaks only that answer, with the saved Vapi assistant configured for a Burmese-capable multilingual voice. It must not claim to verify incidents, guarantee safety or dispatch emergency services.
+
 Future plans: AI assistant that turns Burmese text into report fields, commute partner matching, real GPS and SOS, adjusting reports by active users per zone.
 
 ## 4. Safety index formula (proposed, latest version)
