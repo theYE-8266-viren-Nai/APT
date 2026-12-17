@@ -57,3 +57,13 @@ Fictional zones with `is_demo: true` and no polygon, so no sample report sits on
 ## Scores
 
 Wards: 132 green, 296 yellow, 138 below 40 (shown yellow until they have 3 reports). Regenerate the numbers with the build script.
+
+## Demo trip (lower-risk route)
+
+`route-demo.json` holds one fixed walking trip, from Hledan bus stop to No (4) Ward, Hlaing, with two routes from OpenStreetMap roads: the shortest, and one that avoids lower-scoring wards (Dijkstra, where each metre costs more the lower the ward's base score). The app scores both routes live as the distance-weighted average of the current ward scores, so new reports change them. Rebuild with:
+
+```
+node scripts/build-route.js data/yangon-osm.json data/zones.json data/route-demo.json
+```
+
+The UI calls it "lower reported risk", never "safe route".

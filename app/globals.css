@@ -143,3 +143,19 @@ html:has(.app.light) body{background:#fff6fa}
 }
 @media (max-width:420px){.brand{letter-spacing:.12em}.choices.four{grid-template-columns:repeat(2,1fr)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+/* demo trip */
+.route{fill:none;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;pointer-events:none}
+.route.best{stroke:var(--pink);stroke-width:6}
+.route.alt{stroke:var(--white);stroke-width:4;stroke-dasharray:2 8;opacity:.9}
+.trip-start,.trip-end{stroke:#fff;stroke-width:2;vector-effect:non-scaling-stroke}.trip-start{fill:#4aa3ff}.trip-end{fill:var(--pink)}
+.trip{padding:20px;display:flex;flex-direction:column;gap:10px}.trip p{margin:0;line-height:1.5}
+.route-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.route-list li{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface2)}
+.route-list li.best{border-color:var(--pink)}
+.route-swatch{width:26px;height:0;flex:0 0 26px;border-top:5px solid var(--pink);border-radius:3px}
+.route-list li.alt .route-swatch{border-top:4px dotted var(--white)}
+.route-text{flex:1;min-width:0}.route-text b,.route-text small{display:block}.route-text small{color:var(--muted);font-size:.75rem;margin-top:2px}
+.route-text .tag{margin-left:6px}
+.route-score{text-align:center}.route-score b{display:block;font-size:1.3rem}.route-score small{font-size:.62rem;color:var(--muted)}
+.route-score.safe b{color:var(--good)}.route-score.caution b{color:var(--warm)}.route-score.unsafe b{color:var(--coral)}
