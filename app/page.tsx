@@ -1,23 +1,57 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import zonesData from "@/data/zones.json";
+import sampleData from "@/data/sample-reports.json";
+import { scoreZone, type Category, type Colour, type Report, type ZoneScore } from "@/lib/scoring";
 
-type Safety = "safe" | "caution" | "unsafe";
-type Place = { id: number; name: string; area: string; safety: Safety; factors: string[]; x: number; y: number };
+type Zone = {
+  id: string;
+  name: string;
+  name_mm?: string | null;
+  is_demo: boolean;
+  area_km2?: number;
+  polygon: number[][][];
+  lighting: { value: number; source: string };
+  crowd: { value: number; level: string; source: string };
+  transport: { value: number; source: string };
+  base: number;
+  help_nearby: { police: number; hospital: number; clinic: number; pharmacy: number } | null;
+};
+type StoredReport = Report & { time_of_day: string; is_demo?: boolean };
 
-const seedPlaces: Place[] = [
-  { id: 1, name: "Kandawgyi Park", area: "Bahan", safety: "safe", factors: ["Well lit", "Active area", "Security nearby"], x: 44, y: 32 },
-  { id: 2, name: "Sule Pagoda Road", area: "Kyauktada", safety: "caution", factors: ["Busy after dark", "Help nearby"], x: 59, y: 56 },
-  { id: 3, name: "Hledan Junction", area: "Kamayut", safety: "unsafe", factors: ["Poor lighting", "Harassment reported"], x: 27, y: 46 },
-  { id: 4, name: "People’s Park", area: "Dagon", safety: "safe", factors: ["Active area", "Security nearby"], x: 39, y: 68 },
-  { id: 5, name: "Lanmadaw Station", area: "Lanmadaw", safety: "caution", factors: ["Busy after dark", "Poor lighting"], x: 69, y: 39 },
-];
+const zones = zonesData.zones as Zone[];
+const realZones = zones.filter((z) => !z.is_demo);
+const demoZones = zones.filter((z) => z.is_demo);
+const seedReports = sampleData.reports as StoredReport[];
 
-const alerts = [
-  ["Incident", "Street harassment reported", "Near Hledan Junction", "12 min ago", "hot"],
-  ["Safety update", "Security presence increased", "Kandawgyi Park", "34 min ago", "good"],
-  ["Community note", "Use the main entrance after 8 PM", "Sule Pagoda Road", "1 hr ago", "warm"],
-];
+// Simple equirectangular projection of the township outlines into an SVG viewBox.
+const allPoints = realZones.flatMap((z) => z.polygon.flat());
+const minLon = Math.min(...allPoints.map((p) => p[0]));
+const maxLon = Math.max(...allPoints.map((p) => p[0]));
+const minLat = Math.min(...allPoints.map((p) => p[1]));
+const maxLat = Math.max(...allPoints.map((p) => p[1]));
+const kx = Math.cos(((minLat + maxLat) / 2) * (Math.PI / 180));
+const VIEW_W = 1000;
+const scale = VIEW_W / ((maxLon - minLon) * kx);
+const VIEW_H = Math.round((maxLat - minLat) * scale);
+const project = ([lon, lat]: number[]) => [((lon - minLon) * kx * scale).toFixed(1), ((maxLat - lat) * scale).toFixed(1)];
+const pathFor = (z: Zone) => z.polygon.map((ring) => "M" + ring.map((p) => project(p).join(",")).join("L") + "Z").join("");
+
+const colourClass: Record<Colour, string> = { green: "safe", yellow: "caution", red: "unsafe", grey: "nodata" };
+const categoryWords: Record<Category, { en: string; my: string }> = {
+  verbal: { en: "Verbal harassment", my: "စကားဖြင့် နှောင့်ယှက်ခြင်း" },
+  following: { en: "Being followed", my: "နောက်ယောင်ခံလိုက်ခြင်း" },
+  physical: { en: "Physical harassment", my: "ကိုယ်ထိလက်ရောက် နှောင့်ယှက်ခြင်း" },
+};
+
+function timeAgo(iso: string, now: Date) {
+  const mins = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60000));
+  if (mins < 60) return mins + " min ago";
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return hours + " hr ago";
+  return Math.round(hours / 24) + " days ago";
+}
 
 function Icon({ name }: { name: string }) {
   const paths: Record<string, string> = {
@@ -28,7 +62,6 @@ function Icon({ name }: { name: string }) {
     close: "M6 6l12 12M18 6 6 18",
     phone: "M6 3h3l1.4 4-2 1.4a16 16 0 0 0 5.2 5.2l1.4-2 4 1.4v3c0 1.1-.9 2-2 2C10.4 18 6 13.6 6 8V5c0-1.1.9-2 2-2Z",
     image: "M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Zm3 12 3-3 2 2 2-2 3 3M15.5 8.5h.01",
-    mic: "M12 15a3 3 0 0 0 3-3V7a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3ZM5 12a7 7 0 0 0 14 0M12 19v3",
   };
   return <svg aria-hidden="true" viewBox="0 0 24 24"><path d={paths[name]} /></svg>;
 }
@@ -36,34 +69,76 @@ function Icon({ name }: { name: string }) {
 export default function Home() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [language, setLanguage] = useState<"en" | "my">("en");
-  const [places, setPlaces] = useState(seedPlaces);
-  const [selected, setSelected] = useState(seedPlaces[1]);
+  const [reports, setReports] = useState<StoredReport[]>(seedReports);
+  const [selectedId, setSelectedId] = useState<string>("demo-a");
   const [composer, setComposer] = useState(false);
   const [sos, setSos] = useState(false);
-  const [status, setStatus] = useState<Safety>("safe");
-  const [factors, setFactors] = useState<string[]>([]);
+  const [deviceId, setDeviceId] = useState("device-pending");
+  const [form, setForm] = useState<{ zone: string; category: Category | null; time: string }>({ zone: "demo-a", category: null, time: "evening" });
   const [shared, setShared] = useState(false);
-  const options = ["Well lit", "Active area", "Security nearby", "Poor lighting", "Harassment concern"];
-  const copy = language === "my" ? {
-    map: "လုံခြုံရေးမြေပုံ", incidents: "ဖြစ်ရပ်များ", alerts: "သတိပေးချက်များ", community: "အသိုင်းအဝိုင်းမှ", recent: "လတ်တလော သတိပေးချက်များ", contribute: "ပါဝင်မျှဝေမည်", sos: "အရေးပေါ် SOS", needHelp: "အကူအညီလိုပါသလား?", eyebrow: "အမျိုးသမီးများ၏ လုံခြုံရေးအတွက်", headline: "မသွားမီ\nနေရာကို သိထားပါ", intro: "ရန်ကုန်တစ်ဝှမ်း အမျိုးသမီးများထံမှ လုံခြုံရေးအချက်အလက်များ။ သင်သိသမျှကို မျှဝေပြီး အချင်းချင်း ကူညီကြပါစို့။", update: "သင့်အချက်အလက်က တစ်စုံတစ်ယောက်ကို ကူညီနိုင်ပါတယ်။", share: "အသိုင်းအဝိုင်းနှင့် မျှဝေမည်", safer: "ပိုလုံခြုံသည်", care: "သတိထားပါ", risk: "အန္တရာယ်ပိုများသည်", close: "လုံခြုံပါပြီ — ပိတ်မည်"
-  } : {
-    map: "Safety map", incidents: "Incidents", alerts: "Recent alerts", community: "From the community", recent: "Recent alerts", contribute: "Contribute", sos: "Emergency SOS", needHelp: "Need immediate help?", eyebrow: "Women’s safety, together", headline: "Know the places\nbefore you go.", intro: "Real-time safety insights from women across Yangon. Share what you know, look out for each other.", update: "Your update can help someone.", share: "Share with the community", safer: "Feels safer", care: "Use care", risk: "Higher risk", close: "I’m safe — close"
-  };
+  const [now, setNow] = useState(() => new Date());
 
-  function shareUpdate() {
-    const newPlace = { id: Date.now(), name: "Sule Pagoda Road", area: "Kyauktada", safety: status, factors, x: 59, y: 56 };
-    setPlaces((current) => [newPlace, ...current]);
-    setSelected(newPlace);
+  // Anonymous but distinct: a random ID kept on this device only.
+  useEffect(() => {
+    let id = window.localStorage.getItem("satecha-device");
+    if (!id) {
+      id = "dev-" + Math.random().toString(36).slice(2, 10);
+      window.localStorage.setItem("satecha-device", id);
+    }
+    setDeviceId(id);
+  }, []);
+
+  const scores = useMemo(() => {
+    const out: Record<string, ZoneScore> = {};
+    for (const z of zones) out[z.id] = scoreZone(z, reports, now);
+    return out;
+  }, [reports, now]);
+
+  const selected = zones.find((z) => z.id === selectedId) ?? zones[0];
+  const s = scores[selected.id];
+  const my = language === "my";
+  const zoneName = (z: Zone) => (my && z.name_mm ? z.name_mm : z.name);
+
+  const copy = my ? {
+    map: "မြေပုံ", alerts: "သတိပေးချက်များ", community: "အသိုင်းအဝိုင်းမှ", recent: "လတ်တလော အစီရင်ခံချက်များ", contribute: "အစီရင်ခံမည်", sos: "အရေးပေါ် SOS", needHelp: "အကူအညီလိုပါသလား?", eyebrow: "အမျိုးသမီးများ၏ လုံခြုံရေးအတွက်", headline: "မသွားမီ\nနေရာကို သိထားပါ", intro: "ရန်ကုန်မြို့နယ်တိုင်းအတွက် ခန့်မှန်းအခြေအနေများနှင့် အမည်မဖော်သော အစီရင်ခံချက်များ။", lower: "အန္တရာယ် နည်းသည်ဟု အစီရင်ခံ", care: "သတိထားပါ", higher: "အန္တရာယ် များသည်ဟု အစီရင်ခံ", nodata: "အချက်အလက် မလုံလောက်", close: "ပိတ်မည်",
+  } : {
+    map: "Risk map", alerts: "Alerts", community: "From the community", recent: "Recent reports", contribute: "Report", sos: "Emergency SOS", needHelp: "Need immediate help?", eyebrow: "Women’s safety, together", headline: "Know the places\nbefore you go.", intro: "Estimated conditions for every Yangon township, updated by anonymous reports from women.", lower: "Lower reported risk", care: "Use care", higher: "Higher reported risk", nodata: "Not enough data", close: "Close",
+  };
+  const statusWord = (c: Colour) => (c === "green" ? copy.lower : c === "yellow" ? copy.care : c === "red" ? copy.higher : copy.nodata);
+
+  // Details are shown only for zones with 3+ reports (privacy rule).
+  const visibleReports = reports
+    .filter((r) => scores[r.zone_id]?.reportCount >= 3)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, 5);
+
+  function submitReport() {
+    if (!form.category) return;
+    const t = new Date();
+    const report: StoredReport = { id: "u-" + t.getTime(), zone_id: form.zone, category: form.category, device_id: deviceId, created_at: t.toISOString(), time_of_day: form.time };
+    setReports((current) => [report, ...current]);
+    setNow(t);
+    setSelectedId(form.zone);
     setShared(true);
-    window.setTimeout(() => { setComposer(false); setShared(false); setFactors([]); }, 800);
+    window.setTimeout(() => { setComposer(false); setShared(false); setForm((f) => ({ ...f, category: null })); }, 900);
   }
+
+  function openComposer() {
+    setForm((f) => ({ ...f, zone: selected.id }));
+    setComposer(true);
+  }
+
+  const stateLine =
+    s.state === "no-data" ? copy.nodata
+    : s.state === "conditions-only" ? (my ? "ခန့်မှန်းအခြေအနေများပေါ်တွင်သာ အခြေခံသည်" : "Based on conditions only (estimated)") + ` · ${s.reportCount} ${my ? "အစီရင်ခံချက်" : s.reportCount === 1 ? "report" : "reports"}`
+    : (my ? "အခြေအနေနှင့် အစီရင်ခံချက်များပေါ်တွင် အခြေခံသည်" : "Based on conditions and reports") + ` · ${s.reportCount} ${my ? "အစီရင်ခံချက်" : "reports"}`;
 
   return (
     <main className={"app-shell " + theme}>
       <header className="topbar">
         <a className="brand" href="#top" aria-label="Sate Cha home"><span className="brand-mark">✦</span>SATE CHA</a>
-        <div className="location"><Icon name="pin" /> Yangon, Myanmar <span className="live-dot" /> <small>Live community map</small></div>
-        <div className="top-actions"><button className="language" type="button" onClick={() => setLanguage(language === "en" ? "my" : "en")}>{language === "en" ? "EN" : "မြန်"} <span>{language === "en" ? "မြန်" : "EN"}</span></button><button className="theme-button" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light and dark mode">{theme === "dark" ? "Light" : "Dark"}</button><button className="icon-button" type="button" aria-label="Notifications"><Icon name="bell" /></button><div className="avatar">M</div></div>
+        <div className="location"><Icon name="pin" /> Yangon, Myanmar <small>Prototype · map data © OpenStreetMap, YBS-Data</small></div>
+        <div className="top-actions"><button className="language" type="button" onClick={() => setLanguage(my ? "en" : "my")}>{my ? "မြန်" : "EN"} <span>{my ? "EN" : "မြန်"}</span></button><button className="theme-button" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light and dark mode">{theme === "dark" ? "Light" : "Dark"}</button></div>
       </header>
 
       <section className="intro" id="top">
@@ -71,27 +146,83 @@ export default function Home() {
         <button className="sos-button" type="button" onClick={() => setSos(true)}><span className="sos-icon"><Icon name="shield" /></span><span><b>{copy.sos}</b><small>{copy.needHelp}</small></span><strong>→</strong></button>
       </section>
 
-      <section className="workspace" aria-label="Sate Cha safety map">
+      <section className="workspace" aria-label="Sate Cha risk map">
         <div className="map-panel">
-          <div className="map-toolbar"><div className="map-tabs"><button className="active" type="button">{copy.map}</button><button type="button">{copy.incidents} <span>8</span></button></div><button className="filter-button" type="button">Filter⌄</button></div>
+          <div className="map-toolbar"><div className="map-tabs"><button className="active" type="button">{copy.map}</button></div><span className="map-note">{my ? "မြို့နယ်တစ်ခုကို နှိပ်ပါ" : "Tap a township"}</span></div>
           <div className="map-canvas">
-            <svg className="streets" viewBox="0 0 800 570" preserveAspectRatio="none" aria-hidden="true"><path d="M-30 180C130 140 230 250 360 188s245-50 480 3M-40 370c150-95 240 45 400-10s300-20 470 70M155-20c30 145 45 230 8 620M380-20c-12 180 75 265 20 620M585-20c-80 180-20 250 100 620M-20 70c240 105 360 10 840 150M-20 500c250-100 440-80 840-180" /><path className="river" d="M700-20c-100 130-55 240-160 350s-100 180-40 260" /></svg>
-            <div className="map-label label-one">Bahan</div><div className="map-label label-two">Downtown</div><div className="map-label label-three">Kamayut</div><div className="map-label label-four">Dagon</div>
-            {places.map((place) => <button key={place.id} className={"map-pin " + place.safety + (place.id === selected.id ? " selected" : "")} style={{ left: place.x + "%", top: place.y + "%" }} onClick={() => setSelected(place)} aria-label={"View " + place.name}><span><Icon name="pin" /></span></button>)}
-            <div className="map-legend"><span><i className="safe-dot" /> Feels safer</span><span><i className="caution-dot" /> Use care</span><span><i className="unsafe-dot" /> Higher risk</span></div>
-            <div className="map-controls"><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">−</button><button type="button" aria-label="Use my location"><Icon name="pin" /></button></div>
+            <svg className="zone-map" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} role="group" aria-label="Yangon townships coloured by score">
+              {realZones.map((z) => (
+                <path
+                  key={z.id}
+                  d={pathFor(z)}
+                  className={"zone " + colourClass[scores[z.id].colour] + (z.id === selected.id ? " selected" : "")}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${z.name}: ${statusWord(scores[z.id].colour)}`}
+                  onClick={() => setSelectedId(z.id)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedId(z.id); } }}
+                ><title>{zoneName(z)}</title></path>
+              ))}
+            </svg>
+            <div className="map-legend"><span><i className="safe-dot" /> {copy.lower}</span><span><i className="caution-dot" /> {copy.care}</span><span><i className="unsafe-dot" /> {copy.higher}</span></div>
           </div>
-          <div className="selected-place"><div className={"status-orb " + selected.safety}><Icon name="shield" /></div><div className="place-copy"><div className="place-heading"><h2>{selected.name}</h2><span className={"status-label " + selected.safety}>{selected.safety === "safe" ? copy.safer : selected.safety === "unsafe" ? copy.risk : copy.care}</span></div><p>{selected.area} · {selected.factors.length + 8} community updates</p><div className="factor-list">{selected.factors.map((factor) => <span key={factor}>{factor}</span>)}</div></div><button className="text-button" type="button">View details →</button></div>
+          <div className="demo-zones">
+            <span>{my ? "နမူနာဇုန်များ (စမ်းသပ်ဒေတာ)" : "Demo zones (synthetic data)"}</span>
+            {demoZones.map((z) => <button key={z.id} type="button" className={"demo-chip " + colourClass[scores[z.id].colour] + (z.id === selected.id ? " selected" : "")} onClick={() => setSelectedId(z.id)}><i />{zoneName(z)}</button>)}
+          </div>
+          {s.riskAlert && <div className="risk-banner" role="alert"><Icon name="bell" /> {my ? "ဤနေရာတွင် မကြာသေးမီက အစီရင်ခံချက်များ ရှိသည်။ သတိထားပါ။" : "Risk alert: recent reports in this area. Take extra care and share your trip with someone you trust."}</div>}
+          <div className="selected-place">
+            <div className={"status-orb " + colourClass[s.colour]}><b>{s.score == null ? "–" : Math.round(s.score)}</b></div>
+            <div className="place-copy">
+              <div className="place-heading"><h2>{zoneName(selected)}{selected.is_demo && <span className="demo-tag">DEMO</span>}</h2><span className={"status-label " + colourClass[s.colour]}>{statusWord(s.colour)}</span></div>
+              <p>{stateLine}</p>
+              <div className="factor-list">
+                <span>{my ? "အလင်းရောင်" : "Lighting"} {Math.round(selected.lighting.value)} · {selected.lighting.source}</span>
+                <span>{my ? "လူစည်ကားမှု" : "Crowd"}: {selected.crowd.level} · {selected.crowd.source}</span>
+                <span>{my ? "ဘတ်စ်ကားမှတ်တိုင်" : "Near a bus stop"}: {Math.round(selected.transport.value)}% {my ? "" : "of streets"}</span>
+                {s.penalty > 0 && <span>{my ? "အစီရင်ခံချက်များကြောင့်" : "Reports"} −{s.penalty.toFixed(1)}</span>}
+              </div>
+              {selected.help_nearby && <p className="help-line">{my ? "အနီးရှိ အကူအညီ" : "Help nearby"}: {selected.help_nearby.police} police · {selected.help_nearby.hospital} hospitals · {selected.help_nearby.clinic} clinics · {selected.help_nearby.pharmacy} pharmacies</p>}
+            </div>
+            <button className="text-button" type="button" onClick={openComposer}>{copy.contribute} →</button>
+          </div>
         </div>
 
-        <aside className="alerts-panel" id="alerts"><div className="panel-heading"><div><p className="eyebrow">{copy.community}</p><h2>{copy.recent} <span>8</span></h2></div><button className="more-button" type="button" aria-label="More alerts">•••</button></div><div className="alert-list">{alerts.map((alert) => <article className="alert-item" key={alert[1]}><div className={"alert-icon " + alert[4]}><Icon name={alert[4] === "good" ? "shield" : "bell"} /></div><div><div className="alert-meta"><span>{alert[0]}</span><time>{alert[3]}</time></div><h3>{alert[1]}</h3><p><Icon name="pin" /> {alert[2]}</p></div></article>)}</div><button className="outline-button" type="button">See all alerts →</button><div className="contribute-card"><div className="sparkle">✦</div><div><h3>{copy.update}</h3><p>Tell the community what this place feels like today.</p></div><button type="button" onClick={() => setComposer(true)} aria-label="Add safety update"><Icon name="plus" /></button></div></aside>
+        <aside className="alerts-panel" id="alerts">
+          <div className="panel-heading"><div><p className="eyebrow">{copy.community}</p><h2>{copy.recent} <span>{reports.length}</span></h2></div></div>
+          <div className="alert-list">
+            {visibleReports.length === 0 && <p className="empty-note">{my ? "အစီရင်ခံချက် ၃ ခုနှင့်အထက်ရှိသော ဇုန်များကိုသာ ပြသည်။" : "Reports appear here once a zone has 3 or more, to protect the people who report."}</p>}
+            {visibleReports.map((r) => {
+              const z = zones.find((x) => x.id === r.zone_id);
+              return (
+                <article className="alert-item" key={r.id}>
+                  <div className={"alert-icon " + (r.category === "verbal" ? "warm" : "hot")}><Icon name="bell" /></div>
+                  <div><div className="alert-meta"><span>{z?.is_demo ? "Demo report" : "Report"}</span><time>{timeAgo(r.created_at, now)}</time></div><h3>{categoryWords[r.category][language]}</h3><p><Icon name="pin" /> {z ? zoneName(z) : r.zone_id} · {r.time_of_day}</p></div>
+                </article>
+              );
+            })}
+          </div>
+          <p className="sync-note">{my ? "ဤစမ်းသပ်ဗားရှင်းတွင် အစီရင်ခံချက်များကို ဤဖုန်းတွင်သာ သိမ်းသည်။" : "Prototype: new reports stay on this device until the shared database is connected."}</p>
+          <div className="contribute-card"><div className="sparkle">✦</div><div><h3>{my ? "သင့်အစီရင်ခံချက်က နောက်အမျိုးသမီးကို ကူညီနိုင်ပါတယ်။" : "Your report helps the next woman choose her route."}</h3><p>{my ? "အမည်မဖော်ပါ။" : "Anonymous. No names, no exact location."}</p></div><button type="button" onClick={openComposer} aria-label="Add a report"><Icon name="plus" /></button></div>
+        </aside>
       </section>
 
-      <nav className="bottom-nav" aria-label="Main navigation"><a className="active" href="#top"><Icon name="pin" />{copy.map}</a><a href="#alerts"><Icon name="bell" />{copy.alerts} <b>8</b></a><button type="button" onClick={() => setComposer(true)}><span><Icon name="plus" /></span>{copy.contribute}</button><button type="button" onClick={() => setSos(true)}><Icon name="shield" />SOS</button><a href="#profile"><span className="nav-avatar">M</span>Profile</a></nav>
+      <nav className="bottom-nav" aria-label="Main navigation"><a className="active" href="#top"><Icon name="pin" />{copy.map}</a><a href="#alerts"><Icon name="bell" />{copy.alerts}</a><button type="button" onClick={openComposer}><span><Icon name="plus" /></span>{copy.contribute}</button><button type="button" onClick={() => setSos(true)}><Icon name="shield" />SOS</button></nav>
 
-      {composer && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setComposer(false); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="composer-title"><div className="modal-head"><div><p className="eyebrow">Community contribution</p><h2 id="composer-title">Add a safety update</h2></div><button className="close-button" type="button" onClick={() => setComposer(false)} aria-label="Close"><Icon name="close" /></button></div><label className="field-label">Location<select defaultValue="Sule Pagoda Road"><option>Sule Pagoda Road</option><option>Kandawgyi Park</option><option>Hledan Junction</option><option>People’s Park</option></select></label><fieldset><legend>How does it feel here?</legend><div className="status-options"><button type="button" className={status === "safe" ? "chosen safe" : "safe"} onClick={() => setStatus("safe")}><i />{copy.safer}</button><button type="button" className={status === "unsafe" ? "chosen unsafe" : "unsafe"} onClick={() => setStatus("unsafe")}><i />{copy.risk}</button></div></fieldset><fieldset><legend>What did you notice?</legend><div className="factor-options">{options.map((factor) => <button type="button" key={factor} className={factors.includes(factor) ? "chosen" : ""} onClick={() => setFactors((current) => current.includes(factor) ? current.filter((item) => item !== factor) : [...current, factor])}>{factor}</button>)}</div></fieldset><label className="field-label">Add a note<textarea placeholder="Share what other women should know..." rows={3} /></label><div className="evidence-row"><button type="button"><Icon name="image" /> Add photo/video</button><button type="button"><Icon name="mic" /> Add voice note</button></div><p className="anonymous-note"><Icon name="shield" /> Your name will not be shown publicly. Moderators may trace reports to protect the community.</p><button className="primary-button" type="button" onClick={shareUpdate}>{shared ? "Update shared ✓" : copy.share}</button></section></div>}
-      {sos && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSos(false); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="sos-title"><div className="modal-head"><div><p className="eyebrow">Emergency support</p><h2 id="sos-title">You’re not alone.</h2></div><button className="close-button" type="button" onClick={() => setSos(false)} aria-label="Close"><Icon name="close" /></button></div><div className="sos-notice"><div className="sos-large"><Icon name="shield" /></div><div><strong>SOS actions are ready</strong><p>This demo does not automatically dispatch emergency services. Choose the action you need.</p></div></div><div className="sos-actions"><button type="button"><Icon name="phone" /><span><b>Call emergency services</b><small>Connect to local support</small></span><span>→</span></button><button type="button"><Icon name="pin" /><span><b>Share live location</b><small>With trusted contacts</small></span><span>→</span></button></div><button className="outline-button full" type="button" onClick={() => setSos(false)}>{copy.close}</button></section></div>}
+      {composer && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setComposer(false); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="composer-title">
+        <div className="modal-head"><div><p className="eyebrow">{my ? "အမည်မဖော်သော အစီရင်ခံချက်" : "Anonymous report"}</p><h2 id="composer-title">{my ? "ဖြစ်ရပ်ကို အစီရင်ခံပါ" : "Report an incident"}</h2></div><button className="close-button" type="button" onClick={() => setComposer(false)} aria-label="Close"><Icon name="close" /></button></div>
+        <label className="field-label">{my ? "ဇုန်" : "Zone"}<select value={form.zone} onChange={(e) => setForm({ ...form, zone: e.target.value })}>
+          <optgroup label="Demo zones">{demoZones.map((z) => <option key={z.id} value={z.id}>{zoneName(z)}</option>)}</optgroup>
+          <optgroup label="Townships">{[...realZones].sort((a, b) => a.name.localeCompare(b.name)).map((z) => <option key={z.id} value={z.id}>{zoneName(z)}</option>)}</optgroup>
+        </select></label>
+        <fieldset><legend>{my ? "ဘာဖြစ်ခဲ့သလဲ?" : "What happened?"}</legend><div className="factor-options">{(Object.keys(categoryWords) as Category[]).map((c) => <button type="button" key={c} aria-pressed={form.category === c} className={form.category === c ? "chosen" : ""} onClick={() => setForm({ ...form, category: c })}>{categoryWords[c][language]}</button>)}</div></fieldset>
+        <label className="field-label">{my ? "အချိန်" : "Time of day"}<select value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })}><option value="morning">Morning</option><option value="afternoon">Afternoon</option><option value="evening">Evening</option><option value="night">Night</option></select></label>
+        <div className="evidence-row"><button type="button" disabled><Icon name="image" /> {my ? "ဓာတ်ပုံ (စမ်းသပ်)" : "Add photo (simulated, never public)"}</button></div>
+        <p className="anonymous-note"><Icon name="shield" /> {my ? "သင့်အမည်ကို မပြပါ။ အခြားသူများ၏ အမည်ကိုလည်း မထည့်ပါနှင့်။" : "Your report is anonymous. Please don't include anyone's name."}</p>
+        <button className="primary-button" type="button" onClick={submitReport} disabled={!form.category}>{shared ? (my ? "ပို့ပြီးပါပြီ ✓" : "Report added ✓") : (my ? "အစီရင်ခံမည်" : "Submit report")}</button>
+      </section></div>}
+
+      {sos && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSos(false); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="sos-title"><div className="modal-head"><div><p className="eyebrow">Simulated feature</p><h2 id="sos-title">You’re not alone.</h2></div><button className="close-button" type="button" onClick={() => setSos(false)} aria-label="Close"><Icon name="close" /></button></div><div className="sos-notice"><div className="sos-large"><Icon name="shield" /></div><div><strong>SOS is simulated in this prototype</strong><p>It does not contact anyone or dispatch emergency services.</p></div></div><div className="sos-actions"><button type="button"><Icon name="phone" /><span><b>Call emergency services</b><small>Simulated</small></span><span>→</span></button><button type="button"><Icon name="pin" /><span><b>Share live location</b><small>Simulated, with trusted contacts</small></span><span>→</span></button></div><button className="outline-button full" type="button" onClick={() => setSos(false)}>{copy.close}</button></section></div>}
     </main>
   );
 }
-
