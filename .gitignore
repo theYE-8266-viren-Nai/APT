@@ -11,3 +11,4 @@ out
 data/ybs/
 data/yangon-osm.json
 data/yangon-townships-osm.json
+tsconfig.tsbuildinfo
