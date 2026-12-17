@@ -358,3 +358,11 @@ body:has(dialog[open]){overflow:hidden}
 .risk-note b{color:var(--coral)}
 .bus-block{display:flex;flex-direction:column;gap:8px}.bus-block h3{margin:4px 0 0;font-size:.95rem}
 .bus-name{display:block;font-weight:400;font-size:.75rem;color:var(--muted);margin-top:2px}
+
+/* thin, quiet scrollbars in the theme colours (dark and light follow --line / --muted) */
+.app ::-webkit-scrollbar{width:6px;height:6px}
+.app ::-webkit-scrollbar-track{background:transparent}
+.app ::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
+.app ::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+.app ::-webkit-scrollbar-corner{background:transparent}
+@supports not selector(::-webkit-scrollbar){.app,.app *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}}
