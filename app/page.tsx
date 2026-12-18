@@ -591,7 +591,7 @@ export default function Home() {
 
       <div className="side-col">
         <header className="side-head" id="top">
-          <a className="brand" href="#top"><span className="brand-mark">✦</span><span className="brand-name">SATE CHA</span></a>
+          <a className="brand" href="#top"><span className="brand-mark">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/logo.png" alt="" width={22} height={26} /></span><span className="brand-name">SATE CHA</span></a>
           <div className="search">
             <Icon name="search" />
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search} />

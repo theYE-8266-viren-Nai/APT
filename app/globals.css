@@ -367,3 +367,6 @@ body:has(dialog[open]){overflow:hidden}
 .app ::-webkit-scrollbar-corner{background:transparent}
 @supports not selector(::-webkit-scrollbar){.app,.app *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}}
 img.evidence-img{object-fit:cover;display:block}
+/* logo: pink shield, no text */
+.brand-mark img{display:block;height:26px;width:auto}
+@media (max-width:900px){.brand-mark img{height:28px}}
