@@ -366,3 +366,21 @@ body:has(dialog[open]){overflow:hidden}
 .app ::-webkit-scrollbar-thumb:hover{background:var(--muted)}
 .app ::-webkit-scrollbar-corner{background:transparent}
 @supports not selector(::-webkit-scrollbar){.app,.app *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}}
+
+/* Mobile assistant: give the keyboard-open chat a real viewport-sized surface. */
+@media (max-width:650px){
+  .assistant-panel{
+    left:8px;
+    right:8px;
+    bottom:max(8px,env(safe-area-inset-bottom));
+    width:auto;
+    height:calc(100dvh - 16px - env(safe-area-inset-top));
+    max-height:none;
+    z-index:31;
+  }
+  .assistant-head,.assistant-suggestions,.assistant-composer,.assistant-disclaimer{flex-shrink:0}
+  .assistant-messages{flex:1 1 auto;min-height:0}
+  .assistant-suggestions{max-height:120px;overflow-y:auto}
+  .assistant-composer{min-height:0}
+  .assistant-disclaimer{padding-bottom:max(9px,env(safe-area-inset-bottom))}
+}

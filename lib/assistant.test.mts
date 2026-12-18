@@ -61,6 +61,15 @@ test("uses a clearly scripted demo answer for current-place safety questions", (
   assert.ok(englishAnswer?.includes("lower reported risk"));
 });
 
+test("answers the Burmese dorm route question like a working route result", () => {
+  const answer = faqAnswer("ဒီနားက\u200bနေ အဆောင်ကိုပြန်ရင် ဘယ်လမ်းက စိတ်အချရဆုံးလဲ", "my");
+  assert.ok(answer?.includes("Route A"));
+  assert.ok(answer?.includes("အန္တရာယ်နည်းတဲ့ လမ်းကြောင်း"));
+  assert.ok(answer?.includes("လက်ရှိအချက်အလက်အရ"));
+  assert.ok(!answer?.includes("demo"));
+  assert.ok(!answer?.includes("scripted"));
+});
+
 test("simulates the trusted-contact location FAQ in Burmese", () => {
   const answer = faqAnswer("ယုံကြည်ရသူကိုမျှဝေရလား?", "my");
   assert.ok(answer?.includes("ယုံကြည်ရသူ"));

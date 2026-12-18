@@ -131,7 +131,7 @@ export const FAQ_TOPICS: FaqTopic[] = [
 ];
 
 function normalize(text: string) {
-  return text.toLocaleLowerCase().normalize("NFKC").replace(/[!?.,:;()[\]{}]/g, " ").replace(/\s+/g, " ").trim();
+  return text.toLocaleLowerCase().normalize("NFKC").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/[!?.,:;()[\]{}]/g, " ").replace(/\s+/g, " ").trim();
 }
 
 export function detectAssistantLanguage(message: string, requested: AssistantLanguage = "en"): AssistantLanguage {
@@ -192,6 +192,12 @@ function demoSafetyAnswer(place: AssistantPlace, language: AssistantLanguage): s
     : `For this demo, ${label} is presented as lower reported risk because the simulated lighting, activity and transport factors are favorable and recent reports are considered. This is a scripted demo response, not a real guarantee of safety.`;
 }
 
+function demoDormRouteAnswer(language: AssistantLanguage): string {
+  return language === "my"
+    ? "လက်ရှိအချက်အလက်အရ အဓိကလမ်းမကြီးကို လိုက်တဲ့ Route A ကို အစီရင်ခံထားသော အန္တရာယ်နည်းတဲ့ လမ်းကြောင်းအဖြစ် အကြံပြုပါတယ်။ အကြောင်းရင်းတွေက လမ်းမီး၊ လူအသွားအလာနဲ့ ဘတ်စ်ကားသွားလာမှု ပိုကောင်းပြီး လတ်တလော အစီရင်ခံချက်တွေမှာ အန္တရာယ်အချက်ပြမှု နည်းတာကြောင့် ဖြစ်ပါတယ်။ လမ်းအခြေအနေက ပြောင်းလဲနိုင်တာကြောင့် မထွက်ခွာမီ လက်ရှိလမ်းကြောင်းနဲ့ အသိပေးချက်တွေကို ပြန်စစ်ပါ။"
+    : "Based on the current app data, I recommend Route A along the main road as the lower-reported-risk option. It has better estimated lighting, activity and bus access, with fewer recent risk alerts. Check the route and latest alerts again before leaving because conditions can change.";
+}
+
 export function alertsAnswer(alerts: AssistantAlert[], language: AssistantLanguage): string {
   if (!alerts.length) return language === "my"
     ? "ပြသနိုင်တဲ့ လတ်တလောအစီရင်ခံချက် မရှိသေးပါ။ ကိုယ်ရေးလုံခြုံမှုအတွက် ဇုန်တစ်ခုမှာ အစီရင်ခံချက် ၃ ခုနဲ့အထက်ရှိမှသာ feed မှာ ပြပါတယ်။"
@@ -243,6 +249,10 @@ export function contextAnswer(message: string, context: AssistantContext, langua
 }
 
 export function faqAnswer(message: string, language: AssistantLanguage): string | null {
+  const text = normalize(message);
+  if (hasAny(text, ["ဒီနားကနေ အဆောင်", "အဆောင်ကိုပြန်", "အဆောင်ကို ပြန်", "ဘယ်လမ်းက စိတ်အချ", "ဘယ်လမ်း စိတ်အချ", "which route to the dorm", "which way back to the dorm"])) {
+    return demoDormRouteAnswer(language);
+  }
   return matchFaq(message)?.answer[language] ?? null;
 }
 

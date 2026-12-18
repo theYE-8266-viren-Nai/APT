@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Sate Cha">
+  <rect width="64" height="64" rx="16" fill="#24143a"/>
+  <path d="M32 7 37.5 26.5 57 32 37.5 37.5 32 57 26.5 37.5 7 32l19.5-5.5Z" fill="#ed4f83"/>
+  <path d="M32 17 34.2 29.8 47 32l-12.8 2.2L32 47l-2.2-12.8L17 32l12.8-2.2Z" fill="#fff8fb"/>
+</svg>
